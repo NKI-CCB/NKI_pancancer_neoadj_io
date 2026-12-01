@@ -28,7 +28,6 @@ library(tidyverse)
 library(readxl)
 library(maftools)
 source("helper_functions.R")
-# source("oncomatrix.R")
 library(VariantAnnotation)
 library(ggpubr)
 library(corrplot)
@@ -40,6 +39,8 @@ library(ggpattern)
 library(scales)
 library(lintr)
 library(pROC)
+library(ggrepel)
+
 MakeDataFrameFromVCF <- getFromNamespace("MakeDataFrameFromVCF", "ICAMS")
 
 set.seed(42)
@@ -387,7 +388,6 @@ ssgsea_results_df_pre <- ssgsea_results_df %>%
 
 ssgsea_results_df_pre$Trial %>% table()
 
-rna_features_df_plus_wes_pre
 ```
 
 ```{r}
@@ -484,6 +484,7 @@ graph2pdf(x = all_cohort_patient_cohort_metadata_plot,
           height = 4.5, width = 6.5)
 
 ```
+
 ## Fig.1c
 ### metadata n sample response
 ```{r}
@@ -724,6 +725,7 @@ save_pheatmap_pdf(x = data_availability_heatmap,
 # Figure 2
 ## Fig.2a
 ### Plot TMB histologies
+
 ```{r}
 percentage_above_TMB_10 <- n_variants_dp20_vaf_tmb %>%
   group_by(histology_msi_mss_label) %>%
@@ -2850,6 +2852,28 @@ CD8_PD1_combined %>%
 
 ```
 
+## Fig.4f
+### nICB vs. iAtlas SMD meta-analysis comparison
+```{r}
+meta_combined_c <- read_csv2(here(source_data_dir, "meta_combined_c.csv"))
+
+meta_combined_c_iatlas_nICB_plot <- meta_combined_c %>%
+  filter(!is.na(combined_significance)) %>%
+  ggplot(aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD)) +
+  geom_point(aes(col = combined_significance)) + theme_Publication() +
+  geom_text_repel(aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD, label = Variable)) +
+  theme_Publication() + geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  stat_cor(method = "spearman") +
+  labs(x = "nICB meta-analysis\neffect size (SMD)", y = "metastatic iAtlas meta-analysis\neffect size (SMD)") +
+  guides(col = guide_legend(nrow = 2), size = NULL)
+
+meta_combined_c_iatlas_nICB_plot
+
+graph2pdf(meta_combined_c_iatlas_nICB_plot,
+          here(output_dir, "meta_combined_c_iatlas_nICB_plot.pdf"),
+    height = 6, width = 7)
+```
+
 
 # ----------
 # Extended data Fig. 5
@@ -2906,8 +2930,52 @@ graph2pdf(x = rna_smd_sensitivity_plot,
           height = 9,
           width = 7.7)
 ```
+## Extended Data Fig. 5b
+### B catenin TIL score correlations per trial
 
-## Extended data Fig. 5b
+```{r, fig.height = 8, fig.width = 8}
+B_cat_til_trial_corr_plot <- rna_features_df_plus_wes_pre %>%
+  ggplot(aes(x = B_catenin_signature_Luke_et_al, y = TIL_score, col = Trial)) +
+  geom_point(aes()) + theme_Publication() + stat_cor(method = "pearson") +
+  geom_smooth(method = "lm") +
+  scale_color_manual(values = trial_colors) + facet_wrap(~Trial) +
+  guides(col = FALSE) +
+  labs(x = "B-catenin signature ssGSEA", y = "TIL score ssGSEA")
+
+B_cat_til_trial_corr_plot
+
+graph2pdf(x = B_cat_til_trial_corr_plot,
+          file = here(output_dir, "_B_cat_til_trial_corr_plot.pdf"),
+          colormodel = "rgb",
+          font = "Arial",
+          height = 7,
+          width = 7)
+```
+
+## Extended Data Fig. 5c
+### B catenin per trial
+```{r, fig.height = 4, fig.width = 5}
+B_cat_trial_plot <- rna_features_df_plus_wes_pre %>%
+  ggplot(aes(x = Trial, y = B_catenin_signature_Luke_et_al)) +
+  geom_boxplot() +
+  geom_point(aes(col = Trial)) + theme_Publication() +
+  scale_color_manual(values = trial_colors) +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))+
+  labs(y = "B-catenin signature ssGSEA") +
+  theme(axis.title.x = element_blank()) +
+  guides(col = FALSE)
+
+B_cat_trial_plot
+
+graph2pdf(x = B_cat_trial_plot,
+          file = here(output_dir, "_B_cat_trial_plot.pdf"),
+          colormodel = "rgb",
+          font = "Arial",
+          height = 4,
+          width = 5)
+```
+
+## Extended data Fig. 5d
 ### CD8_combined per cohort
 
 ```{r, fig.height = 4, fig.width = 10}
@@ -2949,7 +3017,7 @@ graph2pdf(x = CD8_per_cohort_response_plot,
           width = 8)
 ```
 
-## Extended data Fig. 5c
+## Extended data Fig. 5e
 ### CD8_PD1_combined per cohort
 
 ```{r, fig.height = 5, fig.width = 10}
@@ -2992,50 +3060,6 @@ graph2pdf(x = CD8_PD1_per_cohort_response_plot,
 ```
 
 
-## Extended Data Fig. 5d
-### B catenin TIL score correlations per trial
-
-```{r, fig.height = 8, fig.width = 8}
-B_cat_til_trial_corr_plot <- rna_features_df_plus_wes_pre %>%
-  ggplot(aes(x = B_catenin_signature_Luke_et_al, y = TIL_score, col = Trial)) +
-  geom_point(aes()) + theme_Publication() + stat_cor(method = "pearson") +
-  geom_smooth(method = "lm") +
-  scale_color_manual(values = trial_colors) + facet_wrap(~Trial) +
-  guides(col = FALSE) +
-  labs(x = "B-catenin signature ssGSEA", y = "TIL score ssGSEA")
-
-B_cat_til_trial_corr_plot
-
-graph2pdf(x = B_cat_til_trial_corr_plot,
-          file = here(output_dir, "_B_cat_til_trial_corr_plot.pdf"),
-          colormodel = "rgb",
-          font = "Arial",
-          height = 7,
-          width = 7)
-```
-
-## Extended Data Fig. 5e
-### B catenin per trial
-```{r, fig.height = 4, fig.width = 5}
-B_cat_trial_plot <- rna_features_df_plus_wes_pre %>%
-  ggplot(aes(x = Trial, y = B_catenin_signature_Luke_et_al)) +
-  geom_boxplot() +
-  geom_point(aes(col = Trial)) + theme_Publication() +
-  scale_color_manual(values = trial_colors) +
-  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))+
-  labs(y = "B-catenin signature ssGSEA") +
-  theme(axis.title.x = element_blank()) +
-  guides(col = FALSE)
-
-B_cat_trial_plot
-
-graph2pdf(x = B_cat_trial_plot,
-          file = here(output_dir, "_B_cat_trial_plot.pdf"),
-          colormodel = "rgb",
-          font = "Arial",
-          height = 4,
-          width = 5)
-```
 
 # ----------
 # Figure 5
@@ -4016,7 +4040,7 @@ neoadjuvant_ssgsea_c_pancan_response_score_plot <- neoadjuvant_ssgsea_c %>%
   stat_compare_means(method = "wilcox") +
   theme_Publication() +
   scale_fill_manual(values = c(Color_NR, Color_R)) +
-  labs(x = "", y = "NKI pancancer signature\nssGSEA score delta",
+  labs(x = "", y = "neoadjuvant ICB signature\nssGSEA score delta",
        title = "nICB+/-chemo\n(ABACUS, I-SPY2, PANDA)") +
   scale_x_discrete(labels = label_map) +
   guides(fill = FALSE)
@@ -4059,12 +4083,157 @@ graph2pdf(x = neoadjuvant_pancan_response_score_plot,
           width = 4.5)
 ```
 
-
 # ----------
 # Extended Data Fig. 6
 
-
 ## Extended Data Fig. 6a
+### External CRI iAtlas metadata plots - Study
+```{r}
+table(metastatic_wes_rna_features_df_pre$Study,
+      metastatic_wes_rna_features_df_pre$CANCER_TYPE)
+
+external_metadata_n_patients_trial_plot <- table(
+  metastatic_wes_rna_features_df_pre$Study,
+  metastatic_wes_rna_features_df_pre$CANCER_TYPE) %>%
+  as.data.frame()  %>%
+  setNames(c("Study", "CANCER_TYPE", "Freq"))  %>%
+  ggplot(aes(x = reorder(CANCER_TYPE, Freq), y = Freq, fill = Study)) +
+  geom_col() + theme_Publication() +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  guides(fill = guide_legend(nrow = 3)) +
+  coord_flip() +
+  labs(x = "", y = "Number of patients",
+       title = "CRI iAtlas Cohorts") +
+  theme(text = element_text(family = "Arial")) +
+  scale_fill_manual(values = itlas_trial_label_colors)
+
+external_metadata_n_patients_trial_plot
+
+graph2pdf(x = external_metadata_n_patients_trial_plot,
+          file = here(output_dir,
+                      "_external_metadata_n_patients_trial_plot.pdf"),
+          colormodel = "rgb",
+          font = "Arial",
+          height = 4.5, width = 6.5)
+
+```
+
+## Extended Data Fig. 6b
+### External CRI iAtlas metadata plots - Response
+```{r}
+
+external_metadata_n_patients_trial_plot <- table(
+  metastatic_wes_rna_features_df_pre$Response,
+  metastatic_wes_rna_features_df_pre$CANCER_TYPE) %>%
+  as.data.frame()  %>%
+  setNames(c("Response", "CANCER_TYPE", "Freq"))  %>%
+  ggplot(aes(x = reorder(CANCER_TYPE, Freq), y = Freq, fill = Response)) +
+  geom_col() + theme_Publication() +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  guides(fill = guide_legend(nrow = 3)) +
+  coord_flip() +
+  labs(x = "", y = "Number of patients",
+       title = "CRI iAtlas Cohorts") +
+  theme(text = element_text(family = "Arial")) +
+  scale_fill_manual(values = c(Color_NR, Color_R))
+
+external_metadata_n_patients_trial_plot
+
+graph2pdf(x = external_metadata_n_patients_trial_plot,
+          file = here(output_dir,
+                      "_external_metadata_n_patients_response_plot.pdf"),
+          colormodel = "rgb",
+          font = "Arial",
+          height = 4.5, width = 6.5)
+```
+
+## Extended Data Fig. 6c
+### Meta-analysis CRI iAtlas combine plots 
+```{r, fig.height = 12, fig.width = 10}
+iatlas_meta_combined_effects_random_effects_f <- read_csv2(
+  here(source_data_dir, "iatlas_meta_combined_effects_random_effects_f.csv")) %>%
+  filter(!Variable %in% c("pancancer_response_score"))
+
+iatlas_meta_combined_effects_random_effects_f
+
+iatlas_meta_studies_results_random_effects <- read_csv2(
+  here(source_data_dir, "iatlas_meta_studies_results_random_effects.csv"))%>%
+  filter(!Variable %in% c("pancancer_response_score"))
+
+iatlas_meta_studies_results_sample_sizes <- iatlas_meta_studies_results_random_effects %>%
+  select(studlab, n.e, n.c) %>%
+  mutate(R = n.e, NR = n.c, total = R + NR) %>%
+  unique()
+iatlas_meta_studies_results_sample_sizes
+
+iAtlas_meta_analysis_studies <- c("imvigor210_2017", "brca_iatlas_anders_2022", "ccrcc_iatlas_choueiri_2016", 
+                                  "immotion150_2018", "mel_iatlas_gide_2019", "mel_iatlas_Liu_2019", "hugo_ucla_2016")
+
+
+iatlas_combined_rna_smd_plot <- iatlas_meta_studies_results_random_effects %>%
+  mutate(label = cut(
+    pval,
+    breaks = c(0, 0.001, 0.01, 0.05, 1),
+    labels = c("***", "**", "*", "")
+  ))  %>%
+  ggplot(aes(
+    x = factor(studlab, levels = iAtlas_meta_analysis_studies),
+    y = factor(
+      Variable, levels = iatlas_meta_combined_effects_random_effects_f$Variable),
+    fill = TE,
+    label = label)) +
+  geom_tile() +
+  geom_text() +
+  scale_fill_gradient2(low = "#075AFF",
+                       mid = "white",
+                       high = "#FF0000") +
+  theme_Publication() +
+  labs(y = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  theme(legend.position = "right", legend.direction = "vertical") +
+  theme(legend.key.size = unit(0.75, 'cm')) +
+  labs(x = "")
+
+iatlas_combined_rna_smd_plot
+graph2pdf(x = iatlas_combined_rna_smd_plot,
+          file = here(output_dir, "_iatlas_combined_rna_smd_plot.pdf"),
+          colormodel = "rgb",
+          font = "Arial",
+          height = 9,
+          width = 7.7)
+
+iatlas_random_effects_meta_rna_plot <- iatlas_meta_combined_effects_random_effects_f %>%
+  ggplot(aes(x = reorder(Variable, TE.random),
+    y = TE.random)) +
+  geom_point(aes(size = -log10(pval.random)), shape = 22, fill = "darkgrey") +
+  theme_Publication() +
+  coord_flip(clip = "off") +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_errorbar(aes(ymin = lower.random, ymax = upper.random), width=.2) +
+  labs(x = "", y = "Meta-analysis SMD (95% CI)") +
+  guides(size = guide_legend(nrow = 3)) +
+  geom_text(
+    aes(label = pval.random, y = 0.9, hjust = 0),
+    data = iatlas_meta_combined_effects_random_effects_f %>%
+      mutate(pval.random = sprintf("P = %s", FormatDecimals(pval.random)))) + 
+      theme(plot.margin = unit(c(1,4,1,1), "lines")) # This keeps the labels from disappearing
+  
+iatlas_random_effects_meta_rna_plot
+
+graph2pdf(x = iatlas_random_effects_meta_rna_plot,
+          file = here(output_dir, "_iatlas_random_effects_meta_rna_plot.pdf"),
+          colormodel = "rgb",
+          font = "Arial",
+          height = 9,
+          width = 6)
+
+```
+
+# ----------
+# Extended Data Fig. 7
+
+
+## Extended Data Fig. 7a
 ### PCA feature sets RNA
 ```{r}
 pca_data <- read_csv2(here(source_data_dir, "pca_data.csv"))
@@ -4095,7 +4264,7 @@ graph2pdf(x = pca_rna_trial_plot,
           width = 6)
 ```
 
-## Extended Data Fig. 6b
+## Extended Data Fig. 7b
 
 ###  PCA feature sets RNA signatures 
 ```{r}
@@ -4150,7 +4319,7 @@ graph2pdf(x = pca_rna_sig_trial_plot,
 ```
 
 
-## Extended Data Fig. 6c
+## Extended Data Fig. 7c
 
 ###  PCA feature sets WES RNA
 ```{r}
@@ -4220,38 +4389,8 @@ graph2pdf(x = pca_wes_rna_trial_plot,
 ```
 
 
-## Extended Data Fig. 6d
-### External iATLAS metastatic metadata plots
-```{r}
 
-external_metadata_n_patients_trial_plot <- table(
-  metastatic_wes_rna_features_df_pre$Study,
-  metastatic_wes_rna_features_df_pre$CANCER_TYPE) %>%
-  as.data.frame()  %>%
-  setNames(c("Study", "CANCER_TYPE", "Freq"))  %>%
-  ggplot(aes(x = reorder(CANCER_TYPE, Freq), y = Freq, fill = Study)) +
-  geom_col() + theme_Publication() +
-  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
-  guides(fill = guide_legend(nrow = 3)) +
-  coord_flip() +
-  labs(x = "", y = "Number of patients",
-       title = "iATLAS ICB Pancancer") +
-  theme(text = element_text(family = "Arial")) +
-  scale_fill_manual(values = itlas_trial_label_colors)
-
-external_metadata_n_patients_trial_plot
-
-graph2pdf(x = external_metadata_n_patients_trial_plot,
-          file = here(output_dir,
-                      "_external_metadata_n_patients_trial_plot.pdf"),
-          colormodel = "rgb",
-          font = "Arial",
-          height = 4.5, width = 6.5)
-
-```
-
-
-## Extended Fig. 6e (6h)
+## Extended Data Fig. 7d
 ### Neoadjuvant TMB TIL continuous distribution
 
 ```{r}
@@ -4288,7 +4427,7 @@ graph2pdf(x = TMB_TIL_quadrant_trial_plot,
 
 ```
 
-## Extended Data Fig. 6f (6x)
+## Extended Data Fig. 7e
 ### Neoadjuvant Prolif TIL continuous distribution plot
 ```{r}
 prolif_TIL_quadrant_trial_plot <- rna_features_df_plus_wes_pre %>%
@@ -4313,7 +4452,7 @@ graph2pdf(x = prolif_TIL_quadrant_trial_plot,
           width = 7)
 ```
 
-## Extended Data Fig. 6g (6x)
+## Extended Data Fig. 7h
 ### Neoadjuvant TMB TIL quadrant trial proportions
 
 ```{r}
@@ -4367,7 +4506,7 @@ graph2pdf(x = TMB_TIL_quadrant_trial_proportions_plot,
           width = 6)
 ```
 
-## Extended Data Fig. 6h (6x)
+## Extended Data Fig. 7i
 ### Neoadjuvant Prolif TIL quadrant trial proportions
 
 ```{r}
@@ -4397,10 +4536,99 @@ trial_quadrant_proportions <- table(
   
 dim(rna_features_df_plus_wes_pre)
 table(rna_features_df_plus_wes_pre$Response)
+
+
+quadrant_trial_proportions <- table(
+  rna_features_df_plus_wes_pre$Tumor_proliferation_rate > median_Tumor_proliferation_rate_pre,
+  rna_features_df_plus_wes_pre$TIL_score > median_til_score_pre,
+  rna_features_df_plus_wes_pre$Trial) %>%
+  as.data.frame() %>%
+  setNames(c("Prolif_group", "mTIL_group", "Trial", "Freq")) %>%
+  mutate(Prolif_group = ifelse(Prolif_group == TRUE,
+                               "Prolif_high", "Prolif_low")) %>%
+  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
+  mutate(quadrant = paste0(Prolif_group, "_", mTIL_group))  %>%
+  group_by(quadrant) %>% add_count(quadrant, wt = Freq, name = "Total") %>%
+  mutate(quadrant_prop = Freq / Total)
+
+quadrant_response_proportions <- table(
+  rna_features_df_plus_wes_pre$Tumor_proliferation_rate > median_Tumor_proliferation_rate_pre,
+  rna_features_df_plus_wes_pre$TIL_score > median_til_score_pre,
+  rna_features_df_plus_wes_pre$Response) %>%
+  as.data.frame() %>%
+  setNames(c("Prolif_group", "mTIL_group", "Response", "Freq")) %>%
+  mutate(Prolif_group = ifelse(Prolif_group == TRUE,
+                               "Prolif_high", "Prolif_low")) %>%
+  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
+  mutate(quadrant = paste0(Prolif_group, "_", mTIL_group))  %>%
+  group_by(quadrant) %>% add_count(quadrant, wt = Freq, name = "Total") %>%
+  mutate(quadrant_prop = round(Freq / Total, 2))
+
+quadrant_response_proportions
+quadrant_response_proportions %>%
+  write_csv2(here(output_dir, "quadrant_response_proportions_prolif_til.csv"))
+
+
+Prolif_TIL_quadrant_response_proportions <- read_csv2(
+  here(output_dir, "quadrant_response_proportions_prolif_til.csv")) 
+
+Prolif_TIL_quadrant_chisq <- Prolif_TIL_quadrant_response_proportions %>%
+  select(quadrant, Response, Freq) %>%
+  pivot_wider(names_from = Response, values_from = Freq) %>%
+  column_to_rownames("quadrant") %>%
+  as.matrix() %>%
+  chisq.test()
+Prolif_TIL_quadrant_chisq
+
+Prolif_TIL_quadrant_response_proportions_plot <- Prolif_TIL_quadrant_response_proportions %>%
+  filter(Response == "R") %>%
+  rename(Response_rate = quadrant_prop) %>%
+  mutate(quadrant = factor(quadrant,
+                           levels = c("Prolif_high_mTIL_high",
+                                      "Prolif_low_mTIL_high",
+                                      "Prolif_high_mTIL_low",
+                                      "Prolif_low_mTIL_low"))) %>%
+  ggplot(aes(x = quadrant, y = Response_rate)) + geom_col() +
+  theme_Publication() +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  geom_text(aes(x = 3, y = 0.7, label = label),
+                data = broom::tidy(Prolif_TIL_quadrant_chisq) %>%
+                  mutate(label = sprintf("X2 = %s; P = %s",
+                                         round(statistic, 1),
+                                         round(p.value, 3)))
+                ) +
+  labs(y = "Response rate") + theme(axis.title.x = element_blank())
+
+Prolif_TIL_quadrant_response_proportions_plot
+graph2pdf(x = Prolif_TIL_quadrant_response_proportions_plot,
+          file = here(
+            output_dir, "_Prolif_TIL_quadrant_response_proportions_plot.pdf"),
+          colormodel = "rgb",
+          font = "Arial",
+          height = 4,
+          width = 4)
+
+
+prolif_TIL_quadrant_trial_proportions_plot <- quadrant_trial_proportions %>%
+  ggplot(aes(x = quadrant, y = quadrant_prop, fill = Trial)) + geom_col() +
+  scale_fill_manual(values = trial_colors) + theme_Publication() +
+  labs(x = "", y = "", col = "") +
+  guides(fill = guide_legend(nrow = 3)) +
+  coord_flip()
+  
+prolif_TIL_quadrant_trial_proportions_plot
+graph2pdf(x = prolif_TIL_quadrant_trial_proportions_plot,
+          file = here(
+            output_dir, "_prolif_TIL_quadrant_trial_proportions_plot.pdf"),
+          colormodel = "rgb",
+          font = "Arial",
+          height = 4,
+          width = 6)
 ```
 
 
-## Add Extended Fig 6x (6g) metastatic TMB TIL continuous distributions
+## Extended Data Fig 7f 
+### metastatic TMB TIL continuous distributions
 
 ```{r}
 metastatic_wes_rna_features_df_pre$Response %>% table()
@@ -4435,7 +4663,8 @@ graph2pdf(x = metastatic_TMB_TIL_quadrant_trial_plot,
           width = 7)
 ```
 
-## Add Extended Data Fig. 6x (6h) metastatic prolif TIL continuous distribution plot
+## Extended Data Fig. 7g 
+### metastatic prolif TIL continuous distribution plot
 ```{r}
 metastatic_wes_rna_features_df_pre$Response %>% table()
 
@@ -4460,7 +4689,67 @@ graph2pdf(x = metastatic_prolif_TIL_quadrant_trial_plot,
 ```
 
 
-## Add Extended Data Fig. 6x metastatic trial proportions
+
+## Extended Data Fig 7j
+### metastatic TMB TIL trial proportions
+```{r}
+trial_quadrant_proportions <- table(
+  metastatic_wes_rna_features_df_pre$TMB >= 10,
+  metastatic_wes_rna_features_df_pre$TIL_score > median_metastatic_til_score_pre,
+  metastatic_wes_rna_features_df_pre$Trial) %>%
+  as.data.frame() %>%
+  setNames(c("TMB_group", "mTIL_group", "Trial", "Freq")) %>%
+  mutate(TMB_group = ifelse(TMB_group == TRUE, "TMB-H", "TMB-L")) %>%
+  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
+  group_by(Trial) %>% add_count(Trial, wt = Freq, name = "Total") %>%
+  mutate(quadrant = paste0(TMB_group, "_", mTIL_group),
+         quadrant_prop = Freq / Total)
+  
+trial_quadrant_proportions %>%
+  select(quadrant, quadrant_prop, Trial) %>%
+  filter(!Trial %in% c("gbm_iatlas_prins_2019", "mel_iatlas_gide_2019")) %>%
+  ggplot(aes(x = Trial, y = quadrant_prop, fill = quadrant)) +
+  geom_col() +
+  theme_Publication() +
+  coord_flip() +
+  labs(x = "", y = "", col = "") +
+  guides(fill = guide_legend(nrow = 2))
+
+metastatic_quadrant_trial_proportions <- table(
+  metastatic_wes_rna_features_df_pre$TMB >= 10,
+  metastatic_wes_rna_features_df_pre$TIL_score > median_metastatic_til_score_pre,
+  metastatic_wes_rna_features_df_pre$Trial) %>%
+  as.data.frame() %>%
+  setNames(c("TMB_group", "mTIL_group", "Trial", "Freq")) %>%
+  mutate(TMB_group = ifelse(TMB_group == TRUE, "TMB-H", "TMB-L")) %>%
+  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
+  mutate(quadrant = paste0(TMB_group, "_", mTIL_group)) %>%
+  group_by(quadrant) %>% add_count(quadrant, wt = Freq, name = "Total") %>%
+  mutate(quadrant_prop = Freq / Total)
+
+metastatic_TMB_TIL_quadrant_trial_proportions_plot <- metastatic_quadrant_trial_proportions %>%
+  filter(!Trial %in% c("gbm_iatlas_prins_2019", "mel_iatlas_gide_2019")) %>%
+  ggplot(aes(x = quadrant, y = quadrant_prop, fill = Trial)) + geom_col() +
+  theme_Publication() +
+  labs(x = "", y = "", col = "") +
+  guides(fill = guide_legend(nrow = 3)) +
+  coord_flip() +
+  scale_fill_manual(values = itlas_trial_label_colors)
+
+metastatic_TMB_TIL_quadrant_trial_proportions_plot
+
+graph2pdf(x = metastatic_TMB_TIL_quadrant_trial_proportions_plot,
+          file = here(
+            output_dir,
+            "_metastatic_TMB_TIL_quadrant_trial_proportions_plot.pdf"),
+          colormodel = "rgb",
+          font = "Arial",
+          height = 4,
+          width = 6)
+```
+
+## Extended Data Fig. 7k
+### metastatic trial proportions
 ```{r}
 trial_quadrant_proportions <- table(
   metastatic_wes_rna_features_df_pre$Tumor_proliferation_rate > median_metastatic_Tumor_proliferation_rate_pre,
@@ -4552,68 +4841,9 @@ graph2pdf(x = metastatic_prolif_TIL_quadrant_trial_proportions_plot,
           width = 6)
 ```
 
-
-## Add Extended Fig 6x metastatic TMB TIL trial proportions
-```{r}
-trial_quadrant_proportions <- table(
-  metastatic_wes_rna_features_df_pre$TMB >= 10,
-  metastatic_wes_rna_features_df_pre$TIL_score > median_metastatic_til_score_pre,
-  metastatic_wes_rna_features_df_pre$Trial) %>%
-  as.data.frame() %>%
-  setNames(c("TMB_group", "mTIL_group", "Trial", "Freq")) %>%
-  mutate(TMB_group = ifelse(TMB_group == TRUE, "TMB-H", "TMB-L")) %>%
-  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
-  group_by(Trial) %>% add_count(Trial, wt = Freq, name = "Total") %>%
-  mutate(quadrant = paste0(TMB_group, "_", mTIL_group),
-         quadrant_prop = Freq / Total)
-  
-trial_quadrant_proportions %>%
-  select(quadrant, quadrant_prop, Trial) %>%
-  filter(!Trial %in% c("gbm_iatlas_prins_2019", "mel_iatlas_gide_2019")) %>%
-  ggplot(aes(x = Trial, y = quadrant_prop, fill = quadrant)) +
-  geom_col() +
-  theme_Publication() +
-  coord_flip() +
-  labs(x = "", y = "", col = "") +
-  guides(fill = guide_legend(nrow = 2))
-
-metastatic_quadrant_trial_proportions <- table(
-  metastatic_wes_rna_features_df_pre$TMB >= 10,
-  metastatic_wes_rna_features_df_pre$TIL_score > median_metastatic_til_score_pre,
-  metastatic_wes_rna_features_df_pre$Trial) %>%
-  as.data.frame() %>%
-  setNames(c("TMB_group", "mTIL_group", "Trial", "Freq")) %>%
-  mutate(TMB_group = ifelse(TMB_group == TRUE, "TMB-H", "TMB-L")) %>%
-  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
-  mutate(quadrant = paste0(TMB_group, "_", mTIL_group)) %>%
-  group_by(quadrant) %>% add_count(quadrant, wt = Freq, name = "Total") %>%
-  mutate(quadrant_prop = Freq / Total)
-
-metastatic_TMB_TIL_quadrant_trial_proportions_plot <- metastatic_quadrant_trial_proportions %>%
-  filter(!Trial %in% c("gbm_iatlas_prins_2019", "mel_iatlas_gide_2019")) %>%
-  ggplot(aes(x = quadrant, y = quadrant_prop, fill = Trial)) + geom_col() +
-  theme_Publication() +
-  labs(x = "", y = "", col = "") +
-  guides(fill = guide_legend(nrow = 3)) +
-  coord_flip() +
-  scale_fill_manual(values = itlas_trial_label_colors)
-
-metastatic_TMB_TIL_quadrant_trial_proportions_plot
-
-metastatic_TMB_TIL_quadrant_trial_proportions_plot
-graph2pdf(x = metastatic_TMB_TIL_quadrant_trial_proportions_plot,
-          file = here(
-            output_dir,
-            "_metastatic_TMB_TIL_quadrant_trial_proportions_plot.pdf"),
-          colormodel = "rgb",
-          font = "Arial",
-          height = 4,
-          width = 6)
-```
-
 # ----------
-# Extended Data Fig. 7
-## Extended Data Fig. 7a
+# Extended Data Fig. 8
+## Extended Data Fig. 8a
 ### Positive Response Degs
 ```{r, fig.height = 8, fig.width = 8}
 
@@ -4656,7 +4886,7 @@ graph2pdf(x = positive_response_component_deg_plot,
           width = 6)
 ```
 
-## Extended Data Fig. 7b
+## Extended Data Fig. 8b
 ### Negative Response Degs
 
 ```{r, fig.height = 8, fig.width = 8}
@@ -4691,7 +4921,96 @@ graph2pdf(x = negative_response_component_deg_plot,
           width = 6)
 ```
 
-## Extended Data Fig. 7e
+## Extended Data Fig. 8c
+
+
+```{r, fig.height = 10, fig.width = 8}
+metastatic_ssgsea_correlations <- metastatic_wes_rna_features_df_pre %>%
+  select(c(signature_variable_order,
+           "pancan_nonresponse_signature_1.25",
+           "pancancer_response_sig_1.25",
+           "pancancer_response_score")
+         ) %>%
+  cor(method = "spearman")
+```
+
+### Positive correlation components metastatic
+
+```{r, fig.height = 10, fig.width = 8}
+metastatic_positive_component_correlation_plot <- metastatic_ssgsea_correlations %>%
+  as.data.frame() %>%
+  select(pancancer_response_sig_1.25) %>%
+  setNames(c("pancan_response_sig_corr")) %>%
+  rownames_to_column("Signature") %>%
+  filter(!Signature %in% c("pancancer_response_sig_1.25",
+                           "pancan_nonresponse_signature_1.25",
+                           "pancancer_response_score")) %>%
+  filter(!is.na(pancan_response_sig_corr)) %>%
+  left_join(signature_overview %>% select(Signature, Signature_abbreviation)) %>%
+  ggplot(aes(x = reorder(Signature_abbreviation, pancan_response_sig_corr),
+                         y = pancan_response_sig_corr)) +
+  geom_col() + theme_Publication() + coord_flip() +
+  labs(x = "",
+       y = "Correlations Positive Response component",
+       title = "iATLAS metastatic Pancancer")
+
+metastatic_positive_component_correlation_plot
+graph2pdf(x = metastatic_positive_component_correlation_plot,
+          file = here(output_dir, "_metastatic_positive_component_correlation_plot.pdf"),
+          colormodel = "rgb",
+          # font = "Arial",
+          height = 8,
+          width = 5)
+```
+
+## Extended Data Fig. 8d
+### Negative correlation components metastatic
+
+```{r, fig.height = 10, fig.width = 8}
+metastatic_negative_component_correlation_plot <- metastatic_ssgsea_correlations %>%
+  as.data.frame() %>%
+  select(pancan_nonresponse_signature_1.25) %>%
+  setNames(c("pancan_nonresponse_signature_1.25")) %>%
+  rownames_to_column("Signature") %>%
+  filter(!Signature %in% c("pancan_nonresponse_signature_1.25",
+                           "pancancer_response_sig_1.25",
+                           "pancancer_response_score")) %>%
+  filter(!is.na(pancan_nonresponse_signature_1.25)) %>%
+  left_join(signature_overview %>% select(Signature, Signature_abbreviation)) %>%
+  ggplot(aes(x = reorder(Signature_abbreviation, pancan_nonresponse_signature_1.25),
+                         y = pancan_nonresponse_signature_1.25)) +
+  geom_col() + theme_Publication() + coord_flip() +
+  labs(x = "",
+       y = "Correlations Negative Response component",
+       title = "iATLAS metastatic Pancancer")
+
+metastatic_negative_component_correlation_plot
+graph2pdf(x = metastatic_negative_component_correlation_plot,
+          file = here(output_dir, "_metastatic_negative_component_correlation_plot.pdf"),
+          colormodel = "rgb",
+          # font = "Arial",
+          height = 8,
+          width = 5)
+
+metastatic_ssgsea_correlations %>%
+  as.data.frame() %>%
+  select(pancancer_response_score) %>%
+  setNames(c("pancancer_response_score")) %>%
+  rownames_to_column("Signature") %>%
+  filter(!is.na(pancancer_response_score))%>%
+  filter(!Signature %in% c("pancan_nonresponse_signature_1.25",
+                           "pancancer_response_sig_1.25",
+                           "pancancer_response_score")) %>%
+  ggplot(aes(x = reorder(Signature, pancancer_response_score),
+                         y = pancancer_response_score)) +
+  geom_col() + theme_Publication() + coord_flip() +
+  labs(x = "",
+       y = "Signature Correlations Pancancer Response score",
+       title = "iATLAS metastatic Pancancer")
+```
+
+
+## Extended Data Fig. 8e
 ### Per trial
 ```{r, fig.height = 12, fig.width = 12}
 
@@ -4705,9 +5024,7 @@ label_map <- setNames(n_labels$label, n_labels$Trial_response)
 label_map
 
 pancan_response_ssgsea_results_df %>%
-  mutate(
-    Trial_response =  paste0(Trial, " ", Response)) %>%
-  ggplot(aes(x = Trial_response,
+  ggplot(aes(x = Response,
              y = pancancer_response_sig_1.25, fill = Response)) +
   geom_boxplot() +
   stat_compare_means(method = "wilcox") +
@@ -4808,7 +5125,8 @@ graph2pdf(x = neoadjuvant_pancan_response_score_per_trial_plot,
           width = 7.5)
 ```
 
-## Extended Data Fig. 7f metastatic response sig  Per trial
+## Extended Data Fig. 8f
+#### metastatic response sig  Per trial
 ```{r, fig.height = 12, fig.width = 12}
 
 n_labels <- metastatic_wes_rna_features_df_pre %>%
@@ -4855,188 +5173,7 @@ graph2pdf(x = metastatic_pancan_response_score_per_trial_plot,
           width = 7.5)
 ```
 
-### Extended Data Fig. 7 correlations
-### corr Neoadjuvant
-```{r, fig.height = 10, fig.width = 8}
-neoadjuvant_ssgsea_correlations <- wes_rna_features_df_pre %>%
-  left_join(pancan_response_ssgsea_results_df %>%
-              select(c("CF_sample", "pancancer_nonresponse_sig_1.25",
-                     "pancancer_response_sig_1.25",
-                     "pancancer_response_score"))) %>%
-  select(c(signature_variable_order,
-           "pancancer_nonresponse_sig_1.25",
-           "pancancer_response_sig_1.25",
-           "pancancer_response_score")
-         ) %>%
-  cor(method = "spearman")
-
-neoadjuvant_ssgsea_correlations %>%
-  as.data.frame() %>%
-  select(pancancer_response_sig_1.25) %>%
-  setNames(c("pancan_response_sig_corr")) %>%
-  rownames_to_column("Signature") %>%
-  filter(!Signature %in% c("pancancer_response_sig_1.25",
-                           "pancancer_nonresponse_sig_1.25",
-                           "pancancer_response_score")) %>%
-  filter(!is.na(pancan_response_sig_corr)) %>%
-  left_join(signature_overview %>% select(Signature, Signature_abbreviation)) %>%
-  ggplot(aes(x = reorder(Signature_abbreviation, pancan_response_sig_corr),
-                         y = pancan_response_sig_corr)) +
-  geom_col() + theme_Publication() + coord_flip() +
-  labs(x = "",
-       y = "Correlations Positive Response component",
-       title = "Neoadjuvant Cohort")
-
-neoadjuvant_ssgsea_correlations %>%
-  as.data.frame() %>%
-  select(pancancer_nonresponse_sig_1.25) %>%
-  setNames(c("pancancer_nonresponse_sig_1.25")) %>%
-  rownames_to_column("Signature") %>%
-  filter(!Signature %in% c("pancancer_nonresponse_sig_1.25",
-                           "pancancer_response_sig_1.25",
-                           "pancancer_response_score")) %>%
-  filter(!is.na(pancancer_nonresponse_sig_1.25)) %>%
-  left_join(signature_overview %>% select(Signature, Signature_abbreviation)) %>%
-  ggplot(aes(x = reorder(Signature_abbreviation, pancancer_nonresponse_sig_1.25),
-                         y = pancancer_nonresponse_sig_1.25)) +
-  geom_col() + theme_Publication() + coord_flip() +
-  labs(x = "",
-       y = "Correlations Negative Response component",
-       title = "Neoadjuvant Cohort")
-```
-
-### Hypoxia and TIL score
-
-```{r}
-
-TIL_score_positive_response_component_plot <- rna_features_df_plus_wes_pre %>%
-  left_join(pancan_response_ssgsea_results_df) %>%
-  ggplot(aes(x = TIL_score, y = pancancer_response_sig_1.25)) +
-  geom_point(aes(col = Trial)) + stat_cor(method = "spearman") +
-  theme_Publication() +
-  scale_color_manual(values = trial_colors) +
-  labs(x = "TIL score ssGSEA",
-       y = "Pancancer Positive Response\ncomponent ssGSEA score")
-       
-TIL_score_positive_response_component_plot
-graph2pdf(x = TIL_score_positive_response_component_plot,
-          file = here(output_dir, 
-                    "_TIL_score_positive_response_component_plot.pdf"),
-          colormodel = "rgb",
-          # font = "Arial",
-          height = 5,
-          width = 5.5)
-
-hypoxia_negative_response_component_plot <- rna_features_df_plus_wes_pre %>%
-  left_join(pancan_response_ssgsea_results_df) %>%
-  ggplot(aes(x = H_Hypoxia, y = pancancer_nonresponse_sig_1.25)) +
-  geom_point(aes(col = Trial)) + stat_cor(method = "spearman") +
-  theme_Publication() +
-  scale_color_manual(values = trial_colors) +
-  labs(x = "H_Hypoxia ssGSEA",
-       y = "Pancancer Negative Response\ncomponent ssGSEA score")
-
-hypoxia_negative_response_component_plot
-
-graph2pdf(x = hypoxia_negative_response_component_plot,
-          file = here(output_dir,
-                      "_hypoxia_negative_response_component_plot.pdf"),
-          colormodel = "rgb",
-          # font = "Arial",
-          height = 5,
-          width = 5.5)
-
-```
-
-## Extended Data Fig. 7c
-
-```{r, fig.height = 10, fig.width = 8}
-metastatic_ssgsea_correlations <- metastatic_wes_rna_features_df_pre %>%
-  select(c(signature_variable_order,
-           "pancan_nonresponse_signature_1.25",
-           "pancancer_response_sig_1.25",
-           "pancancer_response_score")
-         ) %>%
-  cor(method = "spearman")
-```
-
-### Positive correlation components metastatic
-
-```{r, fig.height = 10, fig.width = 8}
-metastatic_positive_component_correlation_plot <- metastatic_ssgsea_correlations %>%
-  as.data.frame() %>%
-  select(pancancer_response_sig_1.25) %>%
-  setNames(c("pancan_response_sig_corr")) %>%
-  rownames_to_column("Signature") %>%
-  filter(!Signature %in% c("pancancer_response_sig_1.25",
-                           "pancan_nonresponse_signature_1.25",
-                           "pancancer_response_score")) %>%
-  filter(!is.na(pancan_response_sig_corr)) %>%
-  left_join(signature_overview %>% select(Signature, Signature_abbreviation)) %>%
-  ggplot(aes(x = reorder(Signature_abbreviation, pancan_response_sig_corr),
-                         y = pancan_response_sig_corr)) +
-  geom_col() + theme_Publication() + coord_flip() +
-  labs(x = "",
-       y = "Correlations Positive Response component",
-       title = "iATLAS metastatic Pancancer")
-
-metastatic_positive_component_correlation_plot
-graph2pdf(x = metastatic_positive_component_correlation_plot,
-          file = here(output_dir, "_metastatic_positive_component_correlation_plot.pdf"),
-          colormodel = "rgb",
-          # font = "Arial",
-          height = 8,
-          width = 5)
-```
-
-## Extended Data Fig. 7d
-### Negative correlation components metastatic
-
-```{r, fig.height = 10, fig.width = 8}
-metastatic_negative_component_correlation_plot <- metastatic_ssgsea_correlations %>%
-  as.data.frame() %>%
-  select(pancan_nonresponse_signature_1.25) %>%
-  setNames(c("pancan_nonresponse_signature_1.25")) %>%
-  rownames_to_column("Signature") %>%
-  filter(!Signature %in% c("pancan_nonresponse_signature_1.25",
-                           "pancancer_response_sig_1.25",
-                           "pancancer_response_score")) %>%
-  filter(!is.na(pancan_nonresponse_signature_1.25)) %>%
-  left_join(signature_overview %>% select(Signature, Signature_abbreviation)) %>%
-  ggplot(aes(x = reorder(Signature_abbreviation, pancan_nonresponse_signature_1.25),
-                         y = pancan_nonresponse_signature_1.25)) +
-  geom_col() + theme_Publication() + coord_flip() +
-  labs(x = "",
-       y = "Correlations Negative Response component",
-       title = "iATLAS metastatic Pancancer")
-
-metastatic_negative_component_correlation_plot
-graph2pdf(x = metastatic_negative_component_correlation_plot,
-          file = here(output_dir, "_metastatic_negative_component_correlation_plot.pdf"),
-          colormodel = "rgb",
-          # font = "Arial",
-          height = 8,
-          width = 5)
-
-metastatic_ssgsea_correlations %>%
-  as.data.frame() %>%
-  select(pancancer_response_score) %>%
-  setNames(c("pancancer_response_score")) %>%
-  rownames_to_column("Signature") %>%
-  filter(!is.na(pancancer_response_score))%>%
-  filter(!Signature %in% c("pancan_nonresponse_signature_1.25",
-                           "pancancer_response_sig_1.25",
-                           "pancancer_response_score")) %>%
-  ggplot(aes(x = reorder(Signature, pancancer_response_score),
-                         y = pancancer_response_score)) +
-  geom_col() + theme_Publication() + coord_flip() +
-  labs(x = "",
-       y = "Signature Correlations Pancancer Response score",
-       title = "iATLAS metastatic Pancancer")
-```
-
-
-## Fig.7g
+## Extended Data Fig. 8g
 ###  Novel signature score ABACUS
 
 ```{r}
@@ -5057,7 +5194,7 @@ ABACUS_pancan_response_score_plot <- neoadjuvant_ssgsea_c %>%
   stat_compare_means(method = "wilcox") +
   theme_Publication() +
   scale_fill_manual(values = c(Color_NR, Color_R)) +
-  labs(x = "", y = "NKI pancancer signature\nssGSEA score delta",
+  labs(x = "", y = "neoadjuvant ICB signature\nssGSEA score delta",
        title = "ABACUS (nICB bladder)") +
   scale_x_discrete(labels = label_map) +
   guides(fill = FALSE)
@@ -5074,7 +5211,7 @@ graph2pdf(x = ABACUS_pancan_response_score_plot,
 ```
 
 
-## Fig.7h
+## Extended Data Fig. 8h
 ###  Novel signature score I-SPY2
 
 ```{r}
@@ -5095,7 +5232,7 @@ ISPY2_pancan_response_score_plot <- neoadjuvant_ssgsea_c %>%
   stat_compare_means(method = "wilcox") +
   theme_Publication() +
   scale_fill_manual(values = c(Color_NR, Color_R)) +
-  labs(x = "", y = "NKI pancancer signature\nssGSEA score delta",
+  labs(x = "", y = "neoadjuvant ICB signature\nssGSEA score delta",
        title = "I-SPY2 (nICB+chemo breast)") +
   scale_x_discrete(labels = label_map) +
   guides(fill = FALSE)
@@ -5113,7 +5250,7 @@ graph2pdf(x = ISPY2_pancan_response_score_plot,
 
 
 
-## Fig.7i
+## Extended Data Fig. 8i
 ###  Novel signature score PANDA
 
 ```{r}
@@ -5134,7 +5271,7 @@ PANDA_pancan_response_score_plot <- neoadjuvant_ssgsea_c %>%
   stat_compare_means(method = "wilcox") +
   theme_Publication() +
   scale_fill_manual(values = c(Color_NR, Color_R)) +
-  labs(x = "", y = "NKI pancancer signature\nssGSEA score delta",
+  labs(x = "", y = "neoadjuvant ICB signature\nssGSEA score delta",
        title = "PANDA (nICB+chemo G/GEJ)") +
   scale_x_discrete(labels = label_map) +
   guides(fill = FALSE)
@@ -5149,37 +5286,6 @@ graph2pdf(x = PANDA_pancan_response_score_plot,
           height = 4.5,
           width = 4.5)
 
-
-n_labels <- neoadjuvant_ssgsea_c  %>%
-  filter(Study == "PANDA") %>%
-  group_by(Response) %>%
-  summarise(n = n()) %>%
-mutate(
-  label = paste0(Response, "\n(n = ", n, ")"))
-
-label_map <- setNames(n_labels$label, n_labels$Response)
-
-adapted_PANDA_pancan_response_score_plot <- neoadjuvant_ssgsea_c %>%
-  filter(Study == "PANDA") %>%
-  ggplot(aes(x = Response, y = pancancer_response_score, fill = Response)) +
-  geom_boxplot() +
-  stat_compare_means(method = "wilcox") +
-  theme_Publication() +
-  scale_fill_manual(values = c(Color_NR, Color_R)) +
-  labs(x = "", y = "NKI pancancer signature\nssGSEA score delta",
-       title = "PANDA (nICB+chemo G/GEJ)") +
-  scale_x_discrete(labels = label_map) +
-  guides(fill = FALSE)
-
-adapted_PANDA_pancan_response_score_plot
-
-graph2pdf(x = adapted_PANDA_pancan_response_score_plot,
-          file = here(output_dir,
-                      "_adapted_PANDA_pancan_response_score_plot.pdf"),
-          colormodel = "rgb",
-          # font = "Arial",
-          height = 4.5,
-          width = 4.5)
 ```
 
 # ----------
@@ -5632,6 +5738,565 @@ wes_features_df %>%
   stat_cor(method = "spearman") + theme_Publication() +
   scale_color_manual(values = trial_colors) +
   facet_wrap(~Trial, scales = "free")
+```
+
+
+```{r}
+
+metastatic_wes_rna_features_df_pre_non_rcc_gbm <- metastatic_wes_rna_features_df_pre %>%
+  filter(!Study %in% c("ccrcc_iatlas_choueiri_2016",
+                       "immotion150_2018",
+                       "gbm_iatlas_prins_2019"))
+
+table(metastatic_wes_rna_features_df_pre_non_rcc_gbm$Study,
+      metastatic_wes_rna_features_df_pre_non_rcc_gbm$Response)
+```
+
+
+# ----------
+# Supporting figures revisions v2
+# Supporting Figure 1
+## iAtlas non RCC GBM pancancer signature scores
+```{r}
+
+table(neoadjuvant_ssgsea_c$Trial)
+
+n_labels <- metastatic_wes_rna_features_df_pre_non_rcc_gbm  %>%
+  group_by(Response) %>%
+  summarise(n = n()) %>%
+mutate(
+  label = paste0(Response, "\n(n = ", n, ")"))
+label_map <- setNames(n_labels$label, n_labels$Response)
+
+iAtlas_non_rcc_gbm_pancan_response_score_plot <- metastatic_wes_rna_features_df_pre_non_rcc_gbm %>%
+  ggplot(aes(x = Response, y = pancancer_response_score, fill = Response)) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox") +
+  theme_Publication() +
+  scale_fill_manual(values = c(Color_NR, Color_R)) +
+  labs(x = "", y = "NKI pancancer signature\nssGSEA score delta",
+       title = "External iAtlas data\n(non RCC/GBM)") +
+  scale_x_discrete(labels = label_map) +
+  guides(fill = FALSE)
+
+iAtlas_non_rcc_gbm_pancan_response_score_plot
+
+graph2pdf(x = iAtlas_non_rcc_gbm_pancan_response_score_plot,
+          file = here(output_dir,
+                      "_metastatic_pancan_response_score_plot_excl_rcc_gbm.pdf"),
+          colormodel = "rgb",
+          # font = "Arial",
+          height = 4.5,
+          width = 4.25)
+
+iAtlas_non_rcc_gbm_pancan_positive_response_plot  <- metastatic_wes_rna_features_df_pre_non_rcc_gbm %>%
+  ggplot(aes(x = Response, y = pancancer_response_sig_1.25, fill = Response)) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox") +
+  theme_Publication() +
+  scale_fill_manual(values = c(Color_NR, Color_R)) + guides(fill = FALSE) +
+  labs(x = "", y = "Pancancer Positive Response\ncomponent ssGSEA score",
+       title = "External iAtlas data\n(non RCC/GBM)") +
+  scale_x_discrete(labels = label_map) +
+  guides(fill = FALSE)
+
+iAtlas_non_rcc_gbm_pancan_positive_response_plot 
+graph2pdf(x = iAtlas_non_rcc_gbm_pancan_positive_response_plot,
+          file = here(output_dir,
+                      "_metastatic_pancan_positive_response_plot_excl_rcc_gbm.pdf"),
+          colormodel = "rgb",
+          # font = "Arial",
+          height = 4.5,
+          width = 4.25)
+
+iAtlas_non_rcc_gbm_pancan_negative_response_plot  <- metastatic_wes_rna_features_df_pre_non_rcc_gbm %>%
+  ggplot(aes(x = Response, y = pancan_nonresponse_signature_1.25, fill = Response)) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox") +
+  theme_Publication() +
+  scale_fill_manual(values = c(Color_NR, Color_R)) + guides(fill = FALSE) +
+  labs(x = "", y = "Pancancer Negative Response\ncomponent ssGSEA score",
+       title = "External iAtlas data\n(non RCC/GBM)") +
+  scale_x_discrete(labels = label_map) +
+  guides(fill = FALSE)
+
+iAtlas_non_rcc_gbm_pancan_negative_response_plot 
+
+graph2pdf(x = iAtlas_non_rcc_gbm_pancan_negative_response_plot,
+          file = here(output_dir,
+                      "_metastatic_pancan_negative_response_plot_excl_rcc_gbm.pdf"),
+          colormodel = "rgb",
+          # font = "Arial",
+          height = 4.5,
+          width = 4.25)
+
+```
+
+```{r}
+
+metastatic_wes_rna_features_df_pre_non_rcc_gbm <- metastatic_wes_rna_features_df_pre %>%
+  filter(!Study %in% c("ccrcc_iatlas_choueiri_2016",
+                       "immotion150_2018",
+                       "gbm_iatlas_prins_2019"))
+
+table(metastatic_wes_rna_features_df_pre_non_rcc_gbm$Study,
+      metastatic_wes_rna_features_df_pre_non_rcc_gbm$Response)
+```
+
+# Supporting Figure 2
+## RCC GBM sensitivitiy TIL TMB quadrant
+
+```{r}
+metastatic_wes_rna_features_df_pre_non_rcc_gbm %>%
+  ggplot(aes(x = log2(TMB), y = TIL_score, shape = Response, col = Trial)) +
+  geom_point() + theme_Publication()
+
+# Quadrant RR
+table(metastatic_wes_rna_features_df_pre_non_rcc_gbm$TMB >= 10,
+      metastatic_wes_rna_features_df_pre_non_rcc_gbm$TIL_score >= median_til_score_pre) %>%
+  `rownames<-`(c("TMB-L", "TMB-H")) %>%
+  `colnames<-`( c("mTIL_low", "mTIL_high"))
+
+non_rcc_gbm_TMB_TIL_quadrant_response_proportions <- table(
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$TMB >= 10,
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$TIL_score > median_til_score_pre,
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$Response) %>%
+  as.data.frame() %>%
+  setNames(c("TMB", "mTIL_group", "Response", "Freq")) %>%
+  mutate(TMB_group = ifelse(TMB == TRUE, "TMB_high", "TMB_low")) %>%
+  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
+  mutate(quadrant = paste0(TMB_group, "_", mTIL_group))  %>%
+  group_by(quadrant) %>% add_count(quadrant, wt = Freq, name = "Total") %>%
+  mutate(quadrant_prop = round(Freq / Total, 2))
+
+non_rcc_gbm_TMB_TIL_quadrant_response_proportions
+
+non_rcc_gbm_TMB_TIL_quadrant_response_proportions %>%
+  filter(Response == "R") %>%
+  rename(Response_rate = quadrant_prop) %>%
+  ggplot(aes(x = quadrant, y = Response_rate)) + geom_col() +
+  theme_Publication() + labs(x = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  labs(title = "External iAtlas data (non RCC/GBM)") 
+
+non_rcc_gbm_TMB_TIL_quadrant_response_proportions %>%
+  select(quadrant, Response, Freq) %>%
+  pivot_wider(names_from = Response, values_from = Freq) %>%
+  column_to_rownames("quadrant") %>%
+  as.matrix() %>%
+  chisq.test()
+
+non_rcc_gbm_TMB_TIL_quadrant_response_proportions_plot <- non_rcc_gbm_TMB_TIL_quadrant_response_proportions %>%
+  filter(Response == "R") %>%
+  rename(Response_rate = quadrant_prop) %>%
+  ggplot(aes(
+    x = factor(quadrant),
+    y = Response_rate)) + geom_col() +
+  theme_Publication() + labs(x = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))+
+  labs(title = "External iAtlas data (non RCC/GBM)") 
+
+non_rcc_gbm_TMB_TIL_quadrant_response_proportions_plot
+
+
+graph2pdf(x = non_rcc_gbm_TMB_TIL_quadrant_response_proportions_plot,
+          file = here(
+            output_dir, "_metastatic_non_rcc_gbm_TMB_TIL_quadrant_response_proportions_plot.pdf"),
+          colormodel = "rgb",
+          font = "Arial",
+          height = 5,
+          width = 5)
+
+
+non_rcc_gbm_trial_quadrant_proportions <- table(
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$TMB >= 10,
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$TIL_score > median_til_score_pre,
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$Trial) %>%
+  as.data.frame() %>%
+  setNames(c("TMB_group", "mTIL_group", "Trial", "Freq")) %>%
+  mutate(TMB_group = ifelse(TMB_group == TRUE, "TMB-H", "TMB-L")) %>%
+  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
+  group_by(Trial) %>% add_count(Trial, wt = Freq, name = "Total") %>%
+  mutate(quadrant = paste0(TMB_group, "_", mTIL_group),
+         quadrant_prop = Freq / Total)
+  
+non_rcc_gbm_trial_quadrant_proportions %>%
+  select(quadrant, quadrant_prop, Trial) %>%
+  ggplot(aes(x = Trial, y = quadrant_prop, fill = quadrant)) +
+  geom_col() +
+  theme_Publication() +
+  coord_flip() +
+  labs(x = "", y = "", col = "") +
+  guides(fill = guide_legend(nrow = 2)) +
+  labs(title = "External iAtlas data (non RCC/GBM)") 
+
+non_rcc_gbm_trial_quadrant_proportions <- table(
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$TMB >= 10,
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$TIL_score > median_til_score_pre,
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$Trial) %>%
+  as.data.frame() %>%
+  setNames(c("TMB_group", "mTIL_group", "Trial", "Freq")) %>%
+  mutate(TMB_group = ifelse(TMB_group == TRUE, "TMB-H", "TMB-L")) %>%
+  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
+  mutate(quadrant = paste0(TMB_group, "_", mTIL_group)) %>%
+  group_by(quadrant) %>% add_count(quadrant, wt = Freq, name = "Total") %>%
+  mutate(quadrant_prop = Freq / Total)
+
+non_rcc_gbm_TMB_TIL_quadrant_trial_proportions_plot <- non_rcc_gbm_trial_quadrant_proportions %>%
+  ggplot(aes(x = quadrant, y = quadrant_prop, fill = Trial)) + geom_col() +
+  theme_Publication() +
+  labs(x = "", y = "", col = "") +
+  guides(fill = guide_legend(nrow = 3)) +
+  coord_flip() +
+  labs(title = "External iAtlas data (non RCC/GBM)") 
+
+non_rcc_TMB_TIL_quadrant_trial_proportions_plot
+
+```
+
+## RCC GBM sensitivitiy TIL Prolif quadrant
+
+```{r}
+
+median_metastatic_Tumor_proliferation_rate_pre_excl_rcc_gbm <- metastatic_wes_rna_features_df_pre_non_rcc_gbm %>%
+  pull(Tumor_proliferation_rate) %>%
+  median()
+median_metastatic_Tumor_proliferation_rate_pre_excl_rcc_gbm
+
+median_metastatic_til_score_pre_excl_rcc_gbm <- median(
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$TIL_score)
+median_metastatic_til_score_pre_excl_rcc_gbm
+
+prolif_TIL_quadrant_trial_plot <- metastatic_wes_rna_features_df_pre_non_rcc_gbm %>%
+  ggplot(aes(x = Tumor_proliferation_rate, y = TIL_score,
+             shape = Response, col = Study)) +
+  geom_point() + theme_Publication() +
+  geom_vline(xintercept = median_metastatic_Tumor_proliferation_rate_pre_excl_rcc_gbm,
+             linetype = "dashed") +
+  geom_hline(yintercept = median_metastatic_til_score_pre_excl_rcc_gbm, linetype = "dashed") +
+  guides(col = guide_legend(nrow = 3)) + facet_wrap(~Response)+
+  labs(title = "External iAtlas data (non RCC/GBM)") 
+
+prolif_TIL_quadrant_trial_plot
+
+trial_quadrant_proportions <- table(
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$Tumor_proliferation_rate > median_metastatic_Tumor_proliferation_rate_pre_excl_rcc_gbm, 
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$TIL_score > median_metastatic_til_score_pre_excl_rcc_gbm,
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$Study) %>%
+  as.data.frame() %>%
+  setNames(c("Prolif_group", "mTIL_group", "Trial", "Freq")) %>%
+  mutate(Prolif_group = ifelse(Prolif_group == TRUE,
+                               "Prolif_high", "Prolif_low")) %>%
+  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
+  group_by(Trial) %>% add_count(Trial, wt = Freq, name = "Total") %>%
+  mutate(quadrant = paste0(Prolif_group, "_", mTIL_group),
+         quadrant_prop = Freq / Total)
+  
+dim(metastatic_wes_rna_features_df_pre_non_rcc_gbm)
+
+table(metastatic_wes_rna_features_df_pre_non_rcc_gbm$Response)
+
+non_rcc_gbm_quadrant_response_proportions <- table(
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$Tumor_proliferation_rate > median_metastatic_Tumor_proliferation_rate_pre_excl_rcc_gbm,
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$TIL_score > median_metastatic_til_score_pre_excl_rcc_gbm,
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$Response) %>%
+  as.data.frame() %>%
+  setNames(c("Prolif_group", "mTIL_group", "Response", "Freq")) %>%
+  mutate(Prolif_group = ifelse(Prolif_group == TRUE,
+                               "Prolif_high", "Prolif_low")) %>%
+  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
+  mutate(quadrant = paste0(Prolif_group, "_", mTIL_group))  %>%
+  group_by(quadrant) %>% add_count(quadrant, wt = Freq, name = "Total") %>%
+  mutate(quadrant_prop = round(Freq / Total, 2))
+
+non_rcc_gbm_quadrant_response_proportions
+
+non_rcc_gbm_quadrant_response_proportions %>%
+  select(quadrant, Response, Freq) %>%
+  pivot_wider(names_from = Response, values_from = Freq) %>%
+  column_to_rownames("quadrant") %>%
+  as.matrix() %>%
+  chisq.test()
+
+non_rcc_gbm_quadrant_response_proportions_plot <- non_rcc_gbm_quadrant_response_proportions %>%
+  filter(Response == "R") %>%
+  rename(Response_rate = quadrant_prop) %>%
+  ggplot(aes(
+    x = factor(quadrant,
+               levels = c("Prolif_high_mTIL_high", "Prolif_low_mTIL_high",
+                          "Prolif_high_mTIL_low", "Prolif_low_mTIL_low")),
+    y = Response_rate)) + geom_col() +
+  theme_Publication() + labs(x = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))+
+  labs(title = "External iAtlas data (non RCC/GBM)") 
+
+non_rcc_gbm_quadrant_response_proportions_plot
+
+
+graph2pdf(x = non_rcc_gbm_quadrant_response_proportions_plot,
+          file = here(
+            output_dir, "_metastatic_non_rcc_gbm_Prolif_TIL_quadrant_response_proportions_plot.pdf"),
+          colormodel = "rgb",
+          font = "Arial",
+          height = 5,
+          width = 5)
+
+non_rcc_gbm_quadrant_trial_quadrant_proportions <- table(
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$Tumor_proliferation_rate > median_metastatic_Tumor_proliferation_rate_pre_excl_rcc_gbm,
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$TIL_score > median_metastatic_til_score_pre_excl_rcc_gbm,
+  metastatic_wes_rna_features_df_pre_non_rcc_gbm$Study) %>%
+  as.data.frame() %>%
+  setNames(c("Prolif_group", "mTIL_group", "Trial", "Freq")) %>%
+  mutate(Prolif_group = ifelse(Prolif_group == TRUE,
+                               "Prolif_high", "Prolif_low")) %>%
+  mutate(mTIL_group = ifelse(mTIL_group == TRUE, "mTIL_high", "mTIL_low")) %>%
+  group_by(Trial) %>% add_count(Trial, wt = Freq, name = "Total") %>%
+  mutate(quadrant = paste0(Prolif_group, "_", mTIL_group),
+         quadrant_prop = Freq / Total)
+  
+non_rcc_gbm_quadrant_trial_quadrant_proportions
+
+non_rcc_gbm_quadrant_trial_quadrant_proportions %>% select(quadrant, quadrant_prop, Trial) %>%
+  ggplot(aes(x = Trial, y = quadrant_prop, fill = quadrant)) +
+  geom_col() +
+  theme_Publication() +
+  coord_flip() +
+  labs(x = "", y = "", col = "") +
+  guides(fill = guide_legend(nrow = 2)) +
+  labs(title = "External iAtlas data (non RCC/GBM)") 
+
+```
+
+
+# Supporting Figure 3
+## iAtlas vs non RCC meta
+```{r}
+meta_iatlas_rcc_comparison <- read_csv2(
+  here(source_data_dir, "meta_iatlas_rcc_comparison.csv"))
+
+meta_iatlas_rcc_comparison_plot <- meta_iatlas_rcc_comparison %>%
+  ggplot(aes(x = TE.random, y = TE.random_excl_rcc)) +
+  geom_point() + theme_Publication() +
+  geom_text_repel(aes(x = TE.random, y = TE.random_excl_rcc, label = Variable),
+                  data = meta_iatlas_rcc_comparison) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  stat_cor(method = "spearman") +
+  labs(x = "iAtlas meta SMD (k=7)", y = "iAtlas meta SMD\n(excluding RCC) (k=5)",
+       title = "iAtlas sensitivity meta-analysis")
+
+meta_iatlas_rcc_comparison_plot
+
+graph2pdf(meta_iatlas_rcc_comparison_plot,
+          here(output_dir, "meta_iatlas_rcc_comparison_plot.pdf"),
+    height = 6, width = 7)
+
+```
+
+
+
+# Supporting Figure 4
+
+## Pyclone sensitivity
+
+```{r}
+pyclone_sensitivity_dir <- here("data", "processed", "pyclone_sensitivity")
+
+pyclone_vi_clonal_threshold_summary_df <- read_csv2(
+  here(pyclone_sensitivity_dir, "pyclone_vi_clonal_threshold_summary_df.csv"))
+
+pyclone_meta_studies_results_random_effects <- read_csv2(
+  here(pyclone_sensitivity_dir, "meta_studies_results_random_effects.csv"))
+
+pyclone_meta_combined_effects_random_effects <- read_csv2(
+    here(pyclone_sensitivity_dir, "meta_combined_effects_random_effects.csv"))
+
+pyclone_meta_studies_results_random_effects_MPR <- read_csv2(
+  here(pyclone_sensitivity_dir, "meta_studies_results_random_effects_MPR.csv"))
+
+pyclone_meta_combined_effects_random_effects_MPR <- read_csv2(
+    here(pyclone_sensitivity_dir, "meta_combined_effects_random_effects_MPR.csv"))
+
+pyclone_meta_studies_results_random_effects_pCR <- read_csv2(
+  here(pyclone_sensitivity_dir, "meta_studies_results_random_effects_pCR.csv"))
+
+pyclone_meta_combined_effects_random_effects_pCR <- read_csv2(
+    here(pyclone_sensitivity_dir, "meta_combined_effects_random_effects_pCR.csv"))
+```
+
+
+```{r}
+pyclone_vi_clonal_threshold_plot <- 
+pyclone_vi_clonal_threshold_summary_df %>%
+  ggplot(aes(x = as.factor(threshold), y = clonal_fraction)) +
+  geom_boxplot() + theme_Publication() +
+  labs(x = "CCF Threshold Pyclone VI clusters", y = "Clonal Fraction")
+
+pyclone_vi_clonal_threshold_plot
+
+graph2pdf(pyclone_vi_clonal_threshold_plot,
+          here(output_dir, "pyclone_vi_clonal_threshold_plot.pdf"),
+    height = 4, width = 6)
+
+pyclone_ccf_sensitivity_study_meta_plot <- pyclone_meta_studies_results_random_effects %>%
+  mutate(label = cut(
+    pval,
+    breaks = c(0, 0.001, 0.01, 0.05, 1),
+    labels = c("***", "**", "*", "")
+  ))  %>%
+  ggplot(aes(
+    x = factor(studlab),
+    y = factor(
+      Variable),
+    fill = TE,
+    label = label)) +
+  geom_tile() +
+  geom_text() +
+  scale_fill_gradient2(low = "#075AFF",
+                       mid = "white",
+                       high = "#FF0000") +
+  theme_Publication() +
+  labs(y = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  theme(legend.position = "right", legend.direction = "vertical") +
+  theme(legend.key.size = unit(0.75, 'cm')) +
+  labs(x = "") +
+  labs(title = "Response orig varying CCF")
+
+pyclone_ccf_sensitivity_study_meta_plot
+
+graph2pdf(pyclone_ccf_sensitivity_study_meta_plot,
+          here(output_dir, "pyclone_ccf_sensitivity_study_meta_plot.pdf"),
+    height = 5.5, width = 8)
+
+pyclone_ccf_sensitivity_meta_plot <- pyclone_meta_combined_effects_random_effects %>%
+  ggplot(aes(x = factor(
+    Variable),
+    y = TE.random)) +
+  geom_point(aes(size = -log10(pval.random)), shape = 22, fill = "darkgrey") +
+  theme_Publication() +
+  coord_flip() + geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_errorbar(aes(ymin = lower.random, ymax = upper.random), width=.2) +
+  labs(x = "", y = "Meta-analysis SMD (95% CI)") +
+  guides(size = guide_legend(nrow = 3)) +
+  geom_text(
+    aes(label = pval.random, y = 0.6, hjust = 0),
+    data = pyclone_meta_combined_effects_random_effects %>%
+      mutate(pval.random = sprintf("P = %s", FormatDecimals(pval.random)))) +
+  labs(title = "Response orig varying CCF")
+
+graph2pdf(pyclone_ccf_sensitivity_meta_plot,
+          here(output_dir, "pyclone_ccf_sensitivity_meta_plot.pdf"),
+    height = 5.5, width = 6)
+# 9, 7.7, 9, 6
+pyclone_ccf_sensitivity_meta_plot
+
+
+pyclone_ccf_sensitivity_study_meta_MPR_plot <- pyclone_meta_studies_results_random_effects_MPR %>%
+  mutate(label = cut(
+    pval,
+    breaks = c(0, 0.001, 0.01, 0.05, 1),
+    labels = c("***", "**", "*", "")
+  ))  %>%
+  ggplot(aes(
+    x = factor(studlab),
+    y = factor(
+      Variable),
+    fill = TE,
+    label = label)) +
+  geom_tile() +
+  geom_text() +
+  scale_fill_gradient2(low = "#075AFF",
+                       mid = "white",
+                       high = "#FF0000") +
+  theme_Publication() +
+  labs(y = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  theme(legend.position = "right", legend.direction = "vertical") +
+  theme(legend.key.size = unit(0.75, 'cm')) +
+  labs(x = "") +
+  labs(title = "Response MPR varying CCF")
+
+pyclone_ccf_sensitivity_study_meta_MPR_plot
+
+graph2pdf(pyclone_ccf_sensitivity_study_meta_MPR_plot,
+          here(output_dir, "pyclone_ccf_sensitivity_study_meta_MPR_plot.pdf"),
+    height = 5.5, width = 8)
+
+pyclone_ccf_sensitivity_meta_MPR_plot <- pyclone_meta_combined_effects_random_effects_MPR %>%
+  ggplot(aes(x = factor(
+    Variable),
+    y = TE.random)) +
+  geom_point(aes(size = -log10(pval.random)), shape = 22, fill = "darkgrey") +
+  theme_Publication() +
+  coord_flip() + geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_errorbar(aes(ymin = lower.random, ymax = upper.random), width=.2) +
+  labs(x = "", y = "Meta-analysis SMD (95% CI)") +
+  guides(size = guide_legend(nrow = 3)) +
+  geom_text(
+    aes(label = pval.random, y = 0.55, hjust = 0),
+    data = pyclone_meta_combined_effects_random_effects_MPR %>%
+      mutate(pval.random = sprintf("P = %s", FormatDecimals(pval.random)))) +
+  labs(title = "Response MPR varying CCF")
+
+pyclone_ccf_sensitivity_meta_MPR_plot
+graph2pdf(pyclone_ccf_sensitivity_meta_MPR_plot,
+          here(output_dir, "pyclone_ccf_sensitivity_meta_MPR_plot.pdf"),
+    height = 5.5, width = 6)
+
+pyclone_ccf_sensitivity_study_meta_pCR_plot <- pyclone_meta_studies_results_random_effects_pCR %>%
+  mutate(label = cut(
+    pval,
+    breaks = c(0, 0.001, 0.01, 0.05, 1),
+    labels = c("***", "**", "*", "")
+  ))  %>%
+  ggplot(aes(
+    x = factor(studlab),
+    y = factor(
+      Variable),
+    fill = TE,
+    label = label)) +
+  geom_tile() +
+  geom_text() +
+  scale_fill_gradient2(low = "#075AFF",
+                       mid = "white",
+                       high = "#FF0000") +
+  theme_Publication() +
+  labs(y = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  theme(legend.position = "right", legend.direction = "vertical") +
+  theme(legend.key.size = unit(0.75, 'cm')) +
+  labs(x = "") +
+  labs(title = "Response pCR varying CCF")
+
+pyclone_ccf_sensitivity_study_meta_pCR_plot
+
+graph2pdf(pyclone_ccf_sensitivity_study_meta_pCR_plot,
+          here(output_dir, "pyclone_ccf_sensitivity_study_meta_pCR_plot.pdf"),
+    height = 5.5, width = 8)
+
+
+pyclone_ccf_sensitivity_meta_pCR_plot <- 
+pyclone_meta_combined_effects_random_effects_pCR %>%
+  ggplot(aes(x = factor(
+    Variable),
+    y = TE.random)) +
+  geom_point(aes(size = -log10(pval.random)), shape = 22, fill = "darkgrey") +
+  theme_Publication() +
+  coord_flip() + geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_errorbar(aes(ymin = lower.random, ymax = upper.random), width=.2) +
+  labs(x = "", y = "Meta-analysis SMD (95% CI)") +
+  guides(size = guide_legend(nrow = 3)) +
+  geom_text(
+    aes(label = pval.random, y = 0.55, hjust = 0),
+    data = pyclone_meta_combined_effects_random_effects_pCR %>%
+      mutate(pval.random = sprintf("P = %s", FormatDecimals(pval.random)))) +
+  labs(title = "Response pCR varying CCF")
+
+pyclone_ccf_sensitivity_meta_pCR_plot
+graph2pdf(pyclone_ccf_sensitivity_meta_pCR_plot,
+          here(output_dir, "pyclone_ccf_sensitivity_meta_pCR_plot.pdf"),
+    height = 5.5, width = 6)
+
 ```
 
 # ----------

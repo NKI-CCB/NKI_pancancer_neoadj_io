@@ -16,13 +16,7 @@ params:
 
 Author comment:
 File description comment:
-The purpose of this script is to parse results from WES analysis
-vcf files, quality logs, comparing with RNAseq data
-filter_and_parse_vcfs
-
-It receives parsed WES results and metadata as inputs
-filters variants in germline and somatic
-Studies mutation associations with response
+The purpose of this script is to analyze external cohorts for the pancancer nICB project.
 
 # Loading Packages
 ```{r, include=FALSE}
@@ -42,12 +36,18 @@ library(tidyverse)
 library(readxl)
 source("helper_functions.R")
 library(VariantAnnotation)
+library(paletteer)
 library(ggpubr)
+library(maftools)
+library(survival)
+library(forestplot)
+library(stringi)
 library(ggrepel)
 library(corrplot)
 library(reshape2)
 library(here)
 library(scales)
+library(pROC)
 library(lme4)
 library(org.Hs.eg.db)
 library("recount3")
@@ -60,6 +60,11 @@ library(GSVA)
 library(DESeq2)
 library(rstatix)
 library(biomaRt)
+library(ggalluvial)
+library(enrichR)
+library(ggpointdensity)
+library(meta)
+library(export)
 
 MakeDataFrameFromVCF <- getFromNamespace("MakeDataFrameFromVCF", "ICAMS")
 
@@ -167,7 +172,7 @@ gene_signatures <- read_csv2(
 
 signature_overview <- read_csv2(
   here("data", "external", "signatures",
-       "_overview_of_signatures_20260212.csv")) 
+       "_overview_of_signatures_2026705.csv")) 
 
 gene_signatures_meta_analysis <- signature_overview %>%
   filter(Meta_analysis == "Yes")
@@ -359,7 +364,6 @@ table(rcc_iatlas_immotion150_2018_clinical_sample$PATIENT_ID ==
 rcc_iatlas_immotion150_2018_data_mutations <- read.delim(
   here(rcc_iatlas_immotion150_2018_dir, "data_mutations.txt"))
 
-# str(rcc_iatlas_immotion150_2018_data_mutations)
 rcc_iatlas_immotion150_2018_data_mutations %>% colnames()
 
 n_distinct(rcc_iatlas_immotion150_2018_data_mutations$Tumor_Sample_Barcode)
@@ -917,9 +921,9 @@ metastatic_wes_rna_features_df_pre <- tpm_ssgsea_results_df %>%
     TIL_score_scaled = scale(TIL_score),
     Proliferation_scaled = scale(Tumor_proliferation_rate),
     B_cat_scaled = scale(B_catenin_signature_Luke_et_al),
-    pancancer_response_score_scaled = scale(pancancer_response_score))
-
-metastatic_wes_rna_features_df_pre[1:5, c(284, 285, 286, 287)]
+    pancancer_response_score_scaled = scale(pancancer_response_score),
+    pancancer_response_sig_1.25_scaled = scale(pancancer_response_sig_1.25),
+    pancan_nonresponse_signature_1.25_scaled = scale(pancan_nonresponse_signature_1.25))
 
 metastatic_wes_rna_features_df_pre$TIL_score_scaled <- as.vector(
   metastatic_wes_rna_features_df_pre$TIL_score_scaled)
@@ -931,6 +935,8 @@ metastatic_wes_rna_features_df_pre$TMB_scaled <- as.vector(
   metastatic_wes_rna_features_df_pre$TMB_scaled)
 metastatic_wes_rna_features_df_pre$pancancer_response_score_scaled <- as.vector(
   metastatic_wes_rna_features_df_pre$pancancer_response_score_scaled)
+metastatic_wes_rna_features_df_pre$pancancer_response_sig_1.25_scaled <- as.vector(metastatic_wes_rna_features_df_pre$pancancer_response_sig_1.25_scaled)
+metastatic_wes_rna_features_df_pre$pancan_nonresponse_signature_1.25_scaled <- as.vector(metastatic_wes_rna_features_df_pre$pancan_nonresponse_signature_1.25_scaled)
 
 ```
 
@@ -1312,6 +1318,8 @@ metastatic_wes_rna_features_df_pre %>%
 
 ```
 
+### Supplementary Table iAtlas
+
 ```{r}
 Proliferation_TIL_score_model <- glmer(
   Response_n ~ Proliferation_scaled * TIL_score_scaled + (1 | Trial),
@@ -1551,7 +1559,10 @@ if (get_multivariate_auc_models) {
     "Response_n ~ TMB_scaled * TIL_score_scaled + pancancer_response_score_scaled",
     "Response_n ~ Proliferation_scaled * TIL_score_scaled",
     "Response_n ~ Proliferation_scaled * TIL_score_scaled + pancancer_response_score_scaled",
-    "Response_n ~ pancancer_response_score_scaled")
+    "Response_n ~ pancancer_response_score_scaled",
+    "Response_n ~ pancan_nonresponse_signature_1.25_scaled",
+    "Response_n ~ TIL_score_scaled + pancan_nonresponse_signature_1.25_scaled",
+    "Response_n ~ TIL_score_scaled + pancancer_response_score_scaled")
     
   for (current_formula in model_formulas) {
     
@@ -1602,7 +1613,10 @@ if (get_multivariate_auc_models) {
     "Response_n ~ TMB_scaled * TIL_score_scaled + pancancer_response_score_scaled + (1 | Trial)",
     "Response_n ~ Proliferation_scaled * TIL_score_scaled + (1 | Trial)",
     "Response_n ~ Proliferation_scaled * TIL_score_scaled + pancancer_response_score_scaled + (1 | Trial)",
-    "Response_n ~ pancancer_response_score_scaled + (1 | Trial)")
+    "Response_n ~ pancancer_response_score_scaled + (1 | Trial)",
+    "Response_n ~ pancan_nonresponse_signature_1.25_scaled + (1 | Trial)",
+    "Response_n ~ TIL_score_scaled + pancan_nonresponse_signature_1.25_scaled + (1 | Trial)",
+    "Response_n ~ TIL_score_scaled + pancancer_response_score_scaled + (1 | Trial)")
     
   for (current_formula_covariates in ranef_model_formulas) {
     
@@ -1629,7 +1643,7 @@ if (get_multivariate_auc_models) {
     
     plot <- data.frame(true_class, fitted_vals) %>%
       ggplot(aes(x = as.factor(true_class), y = fitted_vals)) + geom_boxplot() +
-      labs(title = sprintf("Covariate model %s", current_gene_signature)) +
+      labs(title = sprintf("Covariate model %s", current_formula_covariates)) +
       theme_Publication()
     
     print(plot)
@@ -1698,7 +1712,9 @@ metastatic_model_predictions_combined %>%
               mutate(CF_sample = RNA_SAMPLE_ID)) %>%
   ggplot(aes(x = Response, y = Predictions)) +
   geom_hline(yintercept = 0.5, linetype = "dashed") + facet_wrap(~formula) +
-  geom_boxplot() + stat_compare_means(method = "wilcox")
+  geom_boxplot() + stat_compare_means(method = "wilcox")+
+  theme_Publication() +
+  labs(title = "iAtlas AUC - prediction enrichments")
 ```
 
 # Export metastatic
@@ -1706,6 +1722,815 @@ metastatic_model_predictions_combined %>%
 metastatic_wes_rna_features_df_pre %>%
   write_csv2(here(output_dir, "metastatic_wes_rna_features_df_pre"))
 ```
+
+
+
+# -----------------------------
+# Meta-analysis iAtlas
+```{r}
+metastatic_wes_rna_features_df_pre$Study %>% unique()
+table(metastatic_wes_rna_features_df_pre$Study, metastatic_wes_rna_features_df_pre$Response)
+
+gene_signatures_meta_analysis$Signature
+table(gene_signatures_meta_analysis$Signature %in% colnames(metastatic_wes_rna_features_df_pre))
+
+table(metastatic_wes_rna_features_df_pre$Trial, is.na(metastatic_wes_rna_features_df_pre$TMB))
+
+iAtlas_meta_analysis_studies <- c("imvigor210_2017", "hugo_ucla_2016",
+                                  "immotion150_2018", "mel_iatlas_Liu_2019",
+                                  "brca_iatlas_anders_2022",
+                                  "mel_iatlas_gide_2019",
+                                  "ccrcc_iatlas_choueiri_2016")
+
+```
+
+# Compare ssGSEA signature scores
+```{r compare_ssgsea, results = "asis"}
+
+signature_response_ssgsea_all <- data.frame(matrix(nrow = 0, ncol = 15))
+run_r_vs_nr  <- TRUE
+
+for (current_trial in iAtlas_meta_analysis_studies) {
+  print(current_trial)
+  
+  current_data <- metastatic_wes_rna_features_df_pre %>%
+    filter(Trial == current_trial) %>%
+    mutate(Treatment = "Pre")
+  
+  signature_response_ssgsea <- data.frame(matrix(nrow = 0, ncol = 15)) %>%
+      setNames(c("statistic", "p.value", "method", "alternative", "contrast",
+                 "signature", "n", "mean_responders", "sd_responders",
+                 "median_responders", "n_responders", "mean_nresponders",
+                 "sd_nresponders", "median_nresponders", "n_nresponders"))
+  
+  current_gene_signature <- gene_signatures_meta_analysis$Signature[1]
+  
+  for (current_gene_signature in c(gene_signatures_meta_analysis$Signature, "pancancer_response_score")) {
+  
+    cat(current_gene_signature, "  \n")
+  
+    if (current_gene_signature == "TMB" & current_trial == "mel_iatlas_gide_2019") {
+      print("Skipping trial without TMB data")
+      next()
+    }
+    
+    signature_data <- current_data %>%
+      select(c("RNA_SAMPLE_ID", "Treatment", "Response",
+               "Trial", "PATIENT_ID",
+               current_gene_signature))
+    
+    plot <- signature_data %>% ggplot(
+        aes_string(x = "Treatment", y = current_gene_signature, col = "Response")
+        ) + geom_boxplot() +
+      geom_point(position = position_jitterdodge(jitter.width = 0.25),
+                 aes(group = Response, shape = Response,
+                     col = Response), size = 2.5) +
+        labs(col = "Response") +
+        # expand_limits(y = 0) +
+        labs(x = "", y = sprintf("%s\n ssGSEA score", current_gene_signature),
+             title = current_trial) +
+        theme_Publication() +
+        theme(legend.spacing.x = unit(0.3, "cm")) +
+      scale_color_manual(values = c("#F8766D", "#00BA38"))   
+    
+      print(plot)
+  
+    if (run_r_vs_nr){
+      t1 <- calc_stat_r_vs_nr(
+        signature_data, "Pre", "Pre R x NR", current_gene_signature)
+      response_ssgsea <- t1 
+      
+      signature_response_ssgsea <- signature_response_ssgsea %>%
+        rbind(response_ssgsea)
+    
+      print("Comparison of responders and non-responders (Unpaired wilcoxon)  \n")
+      cat("  \n")
+    
+      print(response_ssgsea[1, ] %>%
+              mutate(p.value = FormatDecimals(p.value),
+                     "n [R/NR]" = sprintf("%s [%s/%s]",
+                                          n, n_responders, n_nresponders),
+                     "Mean (SD) R" = sprintf(
+                       "%s (%s)", FormatDecimals(mean_responders),
+                       FormatDecimals(sd_responders)),
+                     "Median R" = FormatDecimals(median_responders),
+                     "Mean (SD) NR" = sprintf(
+                       "%s (%s)", FormatDecimals(mean_nresponders),
+                       FormatDecimals(sd_nresponders)),
+                     "Median NR" = FormatDecimals(
+                       median_nresponders)) %>%
+              select(c("statistic", "p.value", "contrast", "n [R/NR]",
+                       "Mean (SD) R", "Mean (SD) NR",
+                       "Median R", "Median NR")) %>%
+              knitr::kable())
+      cat("  \n")
+  
+    }
+  }
+  
+  print(dim(signature_response_ssgsea))
+  
+  signature_response_ssgsea <- signature_response_ssgsea %>%
+    mutate(Trial = current_trial)
+  
+  signature_response_ssgsea_all <- signature_response_ssgsea_all %>%
+    rbind(signature_response_ssgsea)
+}
+
+signature_response_ssgsea_all <- signature_response_ssgsea_all %>% unique()
+
+signature_response_ssgsea_all <- signature_response_ssgsea_all  %>%
+  mutate(mean_delta = mean_responders - mean_nresponders,
+         pooled_sd = sqrt((sd_responders^2 + sd_nresponders^2) / 2),
+         effect_size = mean_delta / pooled_sd)
+
+table(signature_response_ssgsea_all$Trial)
+table(signature_response_ssgsea_all$signature)
+
+signature_response_ssgsea_all %>%
+    write_csv2(here(output_dir, "signature_response_ssgsea_all.csv"))
+```
+
+# Compare TMB
+```{r}
+run_r_vs_nr  <- TRUE
+
+TMB_response_all <- data.frame(matrix(nrow = 0, ncol = 15)) %>%
+    setNames(c("statistic", "p.value", "method", "alternative", "contrast",
+               "signature", "n", "mean_responders", "sd_responders",
+               "median_responders", "n_responders", "mean_nresponders",
+               "sd_nresponders", "median_nresponders", "n_nresponders"))
+  
+for (current_trial in iAtlas_meta_analysis_studies) {
+  print(current_trial)
+  
+  current_data <- metastatic_wes_rna_features_df_pre %>%
+    filter(Trial == current_trial) %>%
+    mutate(Treatment = "Pre")
+  
+  current_feature <- "TMB"
+  
+  if (current_feature == "TMB" & current_trial == "mel_iatlas_gide_2019") {
+      print("Skipping trial without TMB data")
+      next()
+  }
+  
+  for (current_feature in c("TMB")) {
+  
+    cat(current_feature, "  \n")
+  
+    
+    
+    signature_data <- current_data %>%
+      select(c("RNA_SAMPLE_ID", "Treatment", "Response",
+               "Trial", "PATIENT_ID",
+               current_feature))
+    
+    plot <- signature_data %>% ggplot(
+        aes_string(x = "Treatment", y = current_feature, col = "Response")
+        ) + geom_boxplot() +
+      geom_point(position = position_jitterdodge(jitter.width = 0.25),
+                 aes(group = Response, shape = Response,
+                     col = Response), size = 2.5) +
+        labs(col = "Response") +
+        # expand_limits(y = 0) +
+        labs(x = "", y = sprintf("%s\n", current_feature),
+             title = current_trial) +
+        theme_Publication() +
+        theme(legend.spacing.x = unit(0.3, "cm")) +
+      scale_color_manual(values = c("#F8766D", "#00BA38"))   
+    
+      print(plot)
+  
+    if (run_r_vs_nr){
+      t1 <- calc_stat_r_vs_nr(
+        signature_data, "Pre", "Pre R x NR", current_feature)
+      
+      TMB_response <- t1
+    
+      print("Comparison of responders and non-responders (Unpaired wilcoxon)  \n")
+      cat("  \n")
+    
+      print(TMB_response[1, ] %>%
+              mutate(p.value = FormatDecimals(p.value),
+                     "n [R/NR]" = sprintf("%s [%s/%s]",
+                                          n, n_responders, n_nresponders),
+                     "Mean (SD) R" = sprintf(
+                       "%s (%s)", FormatDecimals(mean_responders),
+                       FormatDecimals(sd_responders)),
+                     "Median R" = FormatDecimals(median_responders),
+                     "Mean (SD) NR" = sprintf(
+                       "%s (%s)", FormatDecimals(mean_nresponders),
+                       FormatDecimals(sd_nresponders)),
+                     "Median NR" = FormatDecimals(
+                       median_nresponders)) %>%
+              select(c("statistic", "p.value", "contrast", "n [R/NR]",
+                       "Mean (SD) R", "Mean (SD) NR",
+                       "Median R", "Median NR")) %>%
+              knitr::kable())
+      cat("  \n")
+  
+    }
+  }
+  
+  print(dim(TMB_response))
+  
+  TMB_response <- TMB_response %>%
+    mutate(Trial = current_trial)
+  
+  TMB_response_all <- TMB_response_all %>%
+    rbind(TMB_response)
+}
+
+TMB_response_all <- TMB_response_all %>% unique()
+
+TMB_response_all <- TMB_response_all  %>%
+  mutate(mean_delta = mean_responders - mean_nresponders,
+         pooled_sd = sqrt((sd_responders^2 + sd_nresponders^2) / 2),
+         effect_size = mean_delta / pooled_sd)
+
+table(TMB_response_all$Trial)
+table(TMB_response_all$signature)
+
+TMB_response_all %>%
+    write_csv2(here(output_dir, "TMB_response_all.csv"))
+
+TMB_response_all <- read_csv2(here(output_dir, "TMB_response_all.csv"))
+```
+
+# Run iAtlas Meta analysis
+
+```{r}
+run_smd_meta_analysis(meta_analysis_df = signature_response_ssgsea_all %>%
+      filter(!Trial %in% c("Combined", "Combined_excl_dMMR")) %>%
+      filter(contrast == "Pre R x NR") %>%
+        mutate(variable = signature),
+      variable_list = unique(c(gene_signatures_meta_analysis$Signature, "pancancer_response_score")),
+      output_suffix = "random_effects"
+      )
+
+run_smd_meta_analysis(meta_analysis_df = signature_response_ssgsea_all %>%
+      filter(!Trial %in% c("ccrcc_iatlas_choueiri_2016",
+                       "immotion150_2018",
+                       "gbm_iatlas_prins_2019")) %>%
+      filter(contrast == "Pre R x NR") %>%
+        mutate(variable = signature),
+      variable_list = unique(c(gene_signatures_meta_analysis$Signature, "pancancer_response_score")),
+      output_suffix = "random_effects_excl_rcc"
+      )
+
+run_smd_meta_analysis(meta_analysis_df = TMB_response_all %>%
+      filter(!Trial %in% c("Combined", "Combined_excl_dMMR")) %>%
+      filter(contrast == "Pre R x NR") %>%
+        mutate(variable = signature),
+      variable_list = unique(c("TMB")),
+      output_suffix = "random_effects_TMB"
+      )
+
+run_smd_meta_analysis(meta_analysis_df = TMB_response_all %>%
+      filter(!Trial %in% c("ccrcc_iatlas_choueiri_2016",
+                       "immotion150_2018",
+                       "gbm_iatlas_prins_2019")) %>%
+      filter(contrast == "Pre R x NR") %>%
+        mutate(variable = signature),
+      variable_list = unique(c("TMB")),
+      output_suffix = "random_effects_TMB_excl_rcc"
+      )
+```
+
+## Parse iAtlas Meta analysis output
+
+```{r}
+
+iatlas_meta_studies_results_random_effects <- read_csv2(
+  here(output_dir, "meta_studies_results_random_effects.csv"))
+
+iatlas_meta_combined_effects_random_effects <- read_csv2(
+  here(output_dir, "meta_combined_effects_random_effects.csv"))
+
+iatlas_meta_studies_results_random_effects_TMB <- read_csv2(
+  here(output_dir, "meta_studies_results_random_effects_TMB.csv"))
+
+iatlas_meta_combined_effects_random_effects_TMB <- read_csv2(
+  here(output_dir, "meta_combined_effects_random_effects_TMB.csv"))
+
+iatlas_meta_studies_results_random_effects_excl_rcc <- read_csv2(
+  here(output_dir, "meta_studies_results_random_effects_excl_rcc.csv"))
+
+iatlas_meta_combined_effects_random_effects_excl_rcc <- read_csv2(
+  here(output_dir, "meta_combined_effects_random_effects_excl_rcc.csv"))
+
+iatlas_meta_combined_effects_random_effects_TMB_excl_rcc <- read_csv2(
+  here(output_dir, "meta_combined_effects_random_effects_TMB_excl_rcc.csv"))
+```
+
+
+```{r, fig.height = 14, fig.width = 16}
+signature_response_ssgsea_all %>%
+  full_join(TMB_response_all) %>%
+  ggplot(aes(x = effect_size, y = -log10(p.value))) + geom_point() +
+  geom_text_repel(aes(x = effect_size, y = -log10(p.value), label = signature),
+                  data = signature_response_ssgsea_all %>%
+  full_join(TMB_response_all)) + theme_Publication() + facet_wrap(~Trial) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed")
+```
+
+```{r}
+meta_combined_effects_random_effects_f <- iatlas_meta_combined_effects_random_effects %>%
+  full_join(iatlas_meta_combined_effects_random_effects_TMB) %>%
+  mutate(meta_FDR = p.adjust(pval.random, method = "BH")) %>%
+  arrange(TE.random)
+
+meta_combined_effects_random_effects_f %>%
+  write_csv2(here(output_dir, "iatlas_meta_combined_effects_random_effects_f.csv"))
+
+meta_combined_effects_random_effects_f <- read_csv2(
+  here(output_dir, "iatlas_meta_combined_effects_random_effects_f.csv"))
+
+iatlas_meta_studies_results_random_effects %>%
+  full_join(iatlas_meta_studies_results_random_effects_TMB)   %>%
+  select(c("n.e", "mean.e", "sd.e", "n.c", "mean.c", "sd.c", "studlab",
+           "TE", "seTE", "statistic", "pval", "lower", "upper", "w.common",
+           "w.random", "zval", "w.fixed", "Variable", "Contrast")) %>%
+  mutate(Analysis_subset = "External_iAtlas") %>%
+  relocate(c(Analysis_subset, studlab, Variable, Contrast), .before = "n.e") %>%
+  write_csv2(here(output_dir, "iatlas_meta_studies_results_random_effects.csv"))
+
+meta_combined_effects_random_effects_f %>%
+  ggplot(aes(x = pval.random, y = meta_FDR)) +
+  geom_point() + theme_Publication()
+
+meta_combined_effects_random_effects_f %>%
+  filter(meta_FDR < 0.05) %>%
+  ggplot(aes(x = pval.random, y = meta_FDR)) +
+  geom_point() + theme_Publication()
+
+meta_combined_effects_random_effects_f %>%
+  arrange(-TE.random) %>% 
+  select(Variable, pval.random, meta_FDR) %>%
+  mutate(pval.random = round(pval.random, 2)) %>%
+  mutate(meta_FDR = round(meta_FDR, 2))
+
+```
+
+## Heterogeneity statistics
+```{r}
+meta_combined_effects_random_effects_f %>%
+  ggplot(aes(x = TE.random, y = TE.fixed)) + geom_point() +
+  theme_Publication() + geom_abline(slope = 1, intercept = 0)
+
+meta_combined_effects_random_effects_f %>%
+  ggplot(aes(x = Q, y = -log10(pval.Q))) + geom_point() +
+  theme_Publication() +
+  geom_hline(yintercept = -log10(0.05)) +
+  geom_text_repel(aes(x = Q, y = -log10(pval.Q), label = Variable),
+                  data = meta_combined_effects_random_effects_f)
+
+meta_combined_effects_random_effects_f %>%
+  ggplot(aes(x = tau2, y = -log10(pval.Q))) + geom_point() +
+  theme_Publication() +
+  geom_hline(yintercept = -log10(0.05)) +
+  geom_text_repel(aes(x = tau2, y = -log10(pval.Q), label = Variable),
+                  data = meta_combined_effects_random_effects_f)
+
+meta_combined_effects_random_effects_f %>%
+  ggplot(aes(x = I2, y = -log10(pval.Q))) + geom_point() +
+  theme_Publication() +
+  geom_hline(yintercept = -log10(0.05)) +
+  geom_text_repel(aes(x = I2, y = -log10(pval.Q), label = Variable),
+                  data = meta_combined_effects_random_effects_f)
+
+meta_combined_effects_random_effects_f %>%
+  filter(pval.random < 0.05) %>%
+  ggplot(aes(x = I2, y = -log10(pval.Q))) + geom_point() +
+  theme_Publication() +
+  geom_hline(yintercept = -log10(0.05)) +
+  geom_text_repel(aes(x = I2, y = -log10(pval.Q), label = Variable),
+                  data = meta_combined_effects_random_effects_f %>%
+  filter(pval.random < 0.05))
+
+meta_combined_effects_random_effects_f %>%
+  ggplot(aes(x = Q, y = I2)) + geom_point() + theme_Publication() +
+  geom_text_repel(aes(x = Q, y = I2, label = Variable),
+                  data = meta_combined_effects_random_effects_f)
+
+meta_combined_effects_random_effects_f %>%
+  ggplot(aes(x = tau2, y = I2)) + geom_point() + theme_Publication() +
+  geom_text_repel(aes(x = tau2, y = I2, label = Variable),
+                  data = meta_combined_effects_random_effects_f)
+
+```
+
+# Meta-analyis combine plots 
+
+```{r, fig.height = 11, fig.width = 9}
+meta_combined_effects_random_effects_f %>%
+  arrange(pval.random) %>%
+  select(c(Variable, Contrast, TE.random, pval.random,
+           lower.random, upper.random)) %>%
+  mutate(pval.random = round(pval.random, 5)) %>%
+  mutate_at(.vars = c("TE.random", "lower.random", "upper.random"),
+            .funs = function(x){round(x, digits = 3)}) %>% view()
+
+meta_combined_effects_random_effects_f %>%
+  ggplot(aes(x = factor(
+    Variable, levels = meta_combined_effects_random_effects_f$Variable),
+    y = TE.random)) +
+  geom_point(aes(size = -log10(pval.random)), shape = 22, fill = "darkgrey") +
+  theme_Publication() +
+  coord_flip() + geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_errorbar(aes(ymin = lower.random, ymax = upper.random), width=.2) +
+  labs(x = "", y = "Meta-analysis SMD (95% CI)") +
+  guides(size = guide_legend(nrow = 3))
+
+iatlas_meta_studies_results_random_effects %>%
+  full_join(iatlas_meta_studies_results_random_effects_TMB) %>%
+  mutate(label = cut(
+    pval,
+    breaks = c(0, 0.001, 0.01, 0.05, 1),
+    labels = c("***", "**", "*", "")
+  )) %>%
+  ggplot(aes(
+    x = factor(studlab), 
+    y = factor(
+      Variable, levels = meta_combined_effects_random_effects_f$Variable),
+    fill = TE,
+    label = label)) +
+  geom_tile() +
+  geom_text() +
+  scale_fill_gradient2(low = "#075AFF",
+                       mid = "white",
+                       high = "#FF0000") +
+  theme_Publication() +
+  labs(y = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  theme(legend.position = "right", legend.direction = "vertical") +
+  theme(legend.key.size = unit(0.75, 'cm')) +
+  labs(x = "")
+
+meta_combined_effects_random_effects_f %>%
+  mutate(label = cut(
+    pval.Q,
+    breaks = c(0, 0.001, 0.01, 0.05, 1),
+    labels = c("***", "**", "*", "")
+  ))  %>%
+  ggplot(aes(
+    x = factor("I2"), 
+    y = factor(
+      Variable, levels = meta_combined_effects_random_effects_f$Variable),
+    fill = I2,
+    label = label)) +
+  geom_tile() +
+  geom_text() +
+  scale_fill_gradient2(low = "#075AFF",
+                       mid = "white",
+                       high = "#FF0000") +
+  theme_Publication() +
+  labs(y = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  theme(legend.position = "right", legend.direction = "vertical") +
+  theme(legend.key.size = unit(0.75, 'cm')) +
+  labs(x = "")
+
+heterogeneity_plot <- meta_combined_effects_random_effects_f %>%
+  mutate(label = cut(
+    pval.Q,
+    breaks = c(0, 0.001, 0.01, 0.05, 1),
+    labels = c("***", "**", "*", "")
+  ))  %>%
+  ggplot(aes(
+    x = factor("I2"), 
+    y = factor(
+      Variable, levels = meta_combined_effects_random_effects_f$Variable),
+    fill = I2,
+    label = label)) +
+  geom_tile() +
+  geom_text() +
+  scale_fill_gradient2(low = "#075AFF",
+                       mid = "white",
+                       high = "#FF0000") +
+  theme_Publication() +
+  labs(y = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  theme(legend.position = "right", legend.direction = "vertical") +
+  theme(legend.key.size = unit(0.75, 'cm')) +
+  labs(x = "")
+
+```
+
+# Excl RCC
+```{r, fig.height = 11, fig.width = 9}
+
+# reorder((Variable, TE.random))
+meta_combined_effects_random_effects_f_excl_rcc %>%
+  ggplot(aes(x = factor(
+    Variable, levels = meta_combined_effects_random_effects_f$Variable),
+    y = TE.random)) +
+  geom_point(aes(size = -log10(pval.random)), shape = 22, fill = "darkgrey") +
+  theme_Publication() +
+  coord_flip() + geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_errorbar(aes(ymin = lower.random, ymax = upper.random), width=.2) +
+  labs(x = "", y = "Meta-analysis SMD (95% CI)") +
+  guides(size = guide_legend(nrow = 3))
+
+iatlas_meta_studies_results_random_effects_excl_rcc %>%
+  mutate(label = cut(
+    pval,
+    breaks = c(0, 0.001, 0.01, 0.05, 1),
+    labels = c("***", "**", "*", "")
+  )) %>%
+  ggplot(aes(
+    x = factor(studlab), 
+    y = factor(
+      Variable, levels = meta_combined_effects_random_effects_f$Variable),
+    fill = TE,
+    label = label)) +
+  geom_tile() +
+  geom_text() +
+  scale_fill_gradient2(low = "#075AFF",
+                       mid = "white",
+                       high = "#FF0000") +
+  theme_Publication() +
+  labs(y = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  theme(legend.position = "right", legend.direction = "vertical") +
+  theme(legend.key.size = unit(0.75, 'cm')) +
+  labs(x = "")
+
+meta_combined_effects_random_effects_f_excl_rcc %>%
+  mutate(label = cut(
+    pval.Q,
+    breaks = c(0, 0.001, 0.01, 0.05, 1),
+    labels = c("***", "**", "*", "")
+  ))  %>%
+  ggplot(aes(
+    x = factor("I2"), 
+    y = factor(
+      Variable, levels = meta_combined_effects_random_effects_f$Variable),
+    fill = I2,
+    label = label)) +
+  geom_tile() +
+  geom_text() +
+  scale_fill_gradient2(low = "#075AFF",
+                       mid = "white",
+                       high = "#FF0000") +
+  theme_Publication() +
+  labs(y = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  theme(legend.position = "right", legend.direction = "vertical") +
+  theme(legend.key.size = unit(0.75, 'cm')) +
+  labs(x = "")
+
+heterogeneity_plot <- meta_combined_effects_random_effects_f_excl_rcc %>%
+  mutate(label = cut(
+    pval.Q,
+    breaks = c(0, 0.001, 0.01, 0.05, 1),
+    labels = c("***", "**", "*", "")
+  ))  %>%
+  ggplot(aes(
+    x = factor("I2"), 
+    y = factor(
+      Variable, levels = meta_combined_effects_random_effects_f$Variable),
+    fill = I2,
+    label = label)) +
+  geom_tile() +
+  geom_text() +
+  scale_fill_gradient2(low = "#075AFF",
+                       mid = "white",
+                       high = "#FF0000") +
+  theme_Publication() +
+  labs(y = "") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  theme(legend.position = "right", legend.direction = "vertical") +
+  theme(legend.key.size = unit(0.75, 'cm')) +
+  labs(x = "")
+
+```
+
+# Compare meta with and without renal cell carcinoma
+```{r}
+meta_iatlas_rcc_comparison <- meta_combined_effects_random_effects_f %>%
+  full_join(iatlas_meta_combined_effects_random_effects_TMB %>%
+          filter(Variable == "TMB")) %>%
+  left_join(
+    meta_combined_effects_random_effects_f_excl_rcc %>%
+      full_join(
+        iatlas_meta_combined_effects_random_effects_TMB_excl_rcc %>%
+              filter(Variable == "TMB")),
+            by = "Variable", suffix = c("", "_excl_rcc"))
+
+meta_iatlas_rcc_comparison %>%
+  ggplot(aes(x = TE.random, y = TE.random_excl_rcc)) +
+  geom_point() + theme_Publication() +
+  geom_text_repel(aes(x = TE.random, y = TE.random_excl_rcc, label = Variable),
+                  data = meta_iatlas_rcc_comparison) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  stat_cor(method = "spearman") +
+  labs(x = "iAtlas meta SMD (k=7)", y = "iAtlas meta SMD\n(excluding RCC) (k=5)",
+       title = "iAtlas sensitivity meta-analysis")
+
+meta_iatlas_rcc_comparison %>%
+  ggplot(aes(x = Q, y = Q_excl_rcc)) +
+  geom_point() + theme_Publication() +
+  geom_text_repel(aes(x = Q, y = Q_excl_rcc, label = Variable),
+                  data = meta_iatlas_rcc_comparison) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed")+
+  stat_cor(method = "spearman") +
+  labs(title = "iAtlas sensitivity meta-analysis")
+
+meta_iatlas_rcc_comparison %>%
+  ggplot(aes(x = I2, y = I2_excl_rcc)) +
+  geom_point() + theme_Publication() +
+  geom_text_repel(aes(x = I2, y = I2_excl_rcc, label = Variable),
+                  data = meta_iatlas_rcc_comparison) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed")+
+  stat_cor(method = "spearman") +
+  labs(title = "iAtlas sensitivity meta-analysis")
+
+meta_iatlas_rcc_comparison %>%
+  ggplot(aes(x = tau2, y = tau2_excl_rcc)) +
+  geom_point() + theme_Publication() +
+  geom_text_repel(aes(x = tau2, y = tau2_excl_rcc, label = Variable),
+                  data = meta_iatlas_rcc_comparison) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  stat_cor(method = "spearman") +
+  labs(title = "iAtlas sensitivity meta-analysis")
+
+meta_iatlas_rcc_comparison %>%
+  write_csv2(here(output_dir, "meta_iatlas_rcc_comparison.csv"))
+
+meta_iatlas_rcc_comparison <- read_csv2(
+  here(output_dir, "meta_iatlas_rcc_comparison.csv"))
+```
+
+# -----------------------------
+
+# Compare with nICB meta
+```{r}
+
+nICB_meta_studies_results_rna_all <- read_csv2(
+  here("data", "processed", "gene_signatures_meta", "meta_studies_results_smd_all.csv"))
+
+nICB_meta_combined_effects_random_effects <- read_csv2(
+  here("data", "processed", "gene_signatures_meta", "meta_combined_effects_random_effects.csv"))
+
+nICB_wes_meta_combined_effects_random_effects <- read_csv2(
+  here("data", "processed", "WES_analysis_meta", "meta_combined_effects_random_effects.csv"))
+
+nICB_meta_combined_effects_random_effects$Variable[!nICB_meta_combined_effects_random_effects$Variable %in% gene_signatures_meta_analysis$Signature]
+
+nICB_meta_studies_results_rna_all <- nICB_meta_studies_results_rna_all %>%
+  left_join(gene_signatures_meta_analysis %>%
+              select(Signature, Signature_abbreviation) %>%
+              setNames(c("Variable", "label")))
+
+nICB_signature_response_ssgsea <- read_csv2(
+  here("data", "processed", "gene_signatures", "signature_response_ssgsea.csv"))
+```
+
+```{r}
+
+# Symmetrical CI boundaries
+nICB_meta_combined_effects_random_effects %>%
+  select(Variable, TE.random, upper.random, lower.random, level.ma) %>%
+  mutate(CI_95_up = upper.random - TE.random,
+         CI_95_down = TE.random - lower.random)
+
+iatlas_meta_combined_effects_random_effects %>%
+  select(Variable, TE.random, upper.random, lower.random, level.ma) %>%
+  mutate(CI_95_up = upper.random - TE.random,
+         CI_95_down = TE.random - lower.random)
+
+meta_combined_c <- nICB_meta_combined_effects_random_effects %>%
+  mutate(Variable = ifelse(Variable == "Gamma_delta_TCR_Yu", "Gamma_delta_TCRs", Variable)) %>%
+  rbind(nICB_wes_meta_combined_effects_random_effects %>%
+          filter(Variable == "TMB")) %>%
+  select(Variable, TE.random, upper.random, lower.random, pval.random, level.ma) %>%
+  mutate(nICB_meta_SMD_95_CI = upper.random - TE.random) %>%
+  rename(nICB_meta_SMD = TE.random,
+         nICB_meta_SMD_upper = upper.random,
+         nICB_meta_SMD_lower = lower.random,
+         nICB_meta_pval = pval.random) %>%
+  full_join(
+    iatlas_meta_combined_effects_random_effects %>%
+  rbind(iatlas_meta_combined_effects_random_effects_TMB %>%
+          filter(Variable == "TMB")) %>%
+  select(Variable, TE.random, upper.random, lower.random, pval.random, level.ma) %>%
+  mutate(iAtlas_meta_SMD_95_CI = upper.random - TE.random) %>%
+  rename(iAtlas_meta_SMD = TE.random,
+         iAtlas_meta_SMD_upper = upper.random,
+         iAtlas_meta_SMD_lower = lower.random,
+         iAtlas_meta_pval = pval.random)
+  )  %>%
+  mutate(combined_significance = ifelse(
+    (nICB_meta_pval < 0.05 & iAtlas_meta_pval < 0.05), "Significant_both", 
+    ifelse(
+      (nICB_meta_pval >= 0.05 & iAtlas_meta_pval >= 0.05), "n.s.", 
+           ifelse(
+             (nICB_meta_pval >= 0.05 & iAtlas_meta_pval < 0.05), "Significant_iAtlas",
+                  ifelse(
+                    (nICB_meta_pval < 0.05 & iAtlas_meta_pval >= 0.05), "Significant_nICB",
+                    "NA")
+             )
+      )
+    )
+  )
+  
+meta_combined_c %>%
+  ggplot(aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD)) +
+  geom_point() + theme_Publication() +
+  geom_text_repel(
+    aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD, label = Variable)) +
+  theme_Publication() +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  stat_cor(method = "spearman") 
+
+meta_combined_c %>%
+  ggplot(aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD)) +
+  geom_point(aes(col = combined_significance)) + theme_Publication() +
+  geom_text_repel(aes(x = nICB_meta_SMD,
+                      y = iAtlas_meta_SMD, label = Variable)) +
+  theme_Publication() +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  stat_cor(method = "spearman") 
+
+meta_combined_c %>%
+  ggplot(aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD)) +
+  geom_point() +
+  geom_errorbar(
+    aes(ymax = iAtlas_meta_SMD_upper, ymin = iAtlas_meta_SMD_lower)) +
+  geom_errorbarh(aes(xmax = nICB_meta_SMD_upper, xmin = nICB_meta_SMD_lower)) +
+  theme_Publication() +
+  geom_text_repel(
+    aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD, label = Variable)) +
+  theme_Publication() +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  stat_cor(method = "spearman") 
+
+meta_combined_c %>%
+  ggplot(aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD)) +
+  geom_point(aes(col = combined_significance)) +
+  geom_errorbar(
+    aes(ymax = iAtlas_meta_SMD_upper, ymin = iAtlas_meta_SMD_lower,
+        col = combined_significance)) +
+  geom_errorbarh(
+    aes(xmax = nICB_meta_SMD_upper, xmin = nICB_meta_SMD_lower,
+        col = combined_significance)) +
+  theme_Publication() +
+  geom_text_repel(
+    aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD, label = Variable)) +
+  theme_Publication() +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  stat_cor(method = "spearman") 
+
+meta_combined_c %>%
+  ggplot(aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD)) +
+  geom_point(aes(col = combined_significance)) +
+  geom_errorbar(
+    aes(ymax = iAtlas_meta_SMD_upper, ymin = iAtlas_meta_SMD_lower, 
+        col = combined_significance)) +
+  geom_errorbarh(aes(xmax = nICB_meta_SMD_upper, xmin = nICB_meta_SMD_lower,
+                     col = combined_significance)) +
+  theme_Publication() +
+  geom_text_repel(aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD,
+                      label = Variable)) +
+  theme_Publication() +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  stat_cor(method = "spearman")  + facet_wrap(~combined_significance)
+
+meta_combined_c %>%
+  select(Variable, combined_significance, nICB_meta_SMD, nICB_meta_pval,
+         iAtlas_meta_SMD, iAtlas_meta_pval) %>%
+  arrange(nICB_meta_SMD)
+
+meta_combined_c %>%
+  write_csv2(here(output_dir, "meta_combined_c.csv"))
+
+meta_combined_c <- read_csv2(here(output_dir, "meta_combined_c.csv"))
+
+meta_combined_c %>%
+    filter(is.na(combined_significance))
+
+meta_combined_c_iatlas_nICB <- meta_combined_c %>%
+  filter(!is.na(combined_significance)) %>%
+  ggplot(aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD)) +
+  geom_point(aes(col = combined_significance)) + theme_Publication() +
+  geom_text_repel(
+    aes(x = nICB_meta_SMD, y = iAtlas_meta_SMD, label = Variable)) +
+  theme_Publication() + geom_abline(slope = 1, intercept = 0,
+                                    linetype = "dashed") +
+  stat_cor(method = "spearman") +
+  labs(x = "nICB meta-analysis\neffect size (SMD)",
+       y = "metastatic iAtlas meta-analysis\neffect size (SMD)") +
+  guides(col = guide_legend(nrow = 2), size = NULL)
+meta_combined_c_iatlas_nICB
+
+graph2pdf(meta_combined_c_iatlas_nICB,
+          here(output_dir, "meta_combined_c_iatlas_nICB.pdf"),
+    height = 6, width = 7)
+
+```
+
 
 # -----------------------------
 
@@ -2457,6 +3282,42 @@ ranef(Proliferation_TIL_int_score_model)
 ```
 
 
+### Neoadjuvant Suplementary Table
+```{r}
+Proliferation_model <- glmer(
+  Response_n ~ Proliferation_scaled + (1 | Trial),
+  data = neoadjuvant_ssgsea_c, family = binomial)
+summary(Proliferation_model)
+
+TIL_score_model <- glmer(
+  Response_n ~ TIL_score_scaled + (1 | Trial),
+  data = neoadjuvant_ssgsea_c, family = binomial)
+summary(TIL_score_model)
+
+Proliferation_TIL_score_model <- glmer(
+  Response_n ~ Proliferation_scaled + TIL_score_scaled + (1 | Trial),
+  data = neoadjuvant_ssgsea_c, family = binomial)
+summary(Proliferation_TIL_score_model)
+
+ranef(Proliferation_TIL_score_model)
+summary(Proliferation_TIL_score_model)$coefficients %>% round(2)
+summary(Proliferation_TIL_score_model)$coefficients[, 4] %>% round(4)
+
+Proliferation_TIL_int_score_model <- glmer(
+  Response_n ~ Proliferation_scaled * TIL_score_scaled + (1 | Trial),
+  data = neoadjuvant_ssgsea_c, family = binomial)
+summary(Proliferation_TIL_int_score_model)
+ranef(Proliferation_TIL_int_score_model)
+
+anova(Proliferation_TIL_int_score_model, Proliferation_model)
+anova(Proliferation_TIL_int_score_model, TIL_score_model)
+anova(Proliferation_TIL_int_score_model, Proliferation_TIL_score_model)
+
+anova(Proliferation_TIL_int_score_model, TIL_score_model,
+      Proliferation_TIL_score_model)
+
+```
+
 ## TMB + TIL
 
 ```{r, fig.height = 6, fig.width = 6}
@@ -2684,7 +3545,9 @@ neoadjuvant_ssgsea_prediction_df <- neoadjuvant_ssgsea_c %>%
   left_join(neoadjuvant_TMB_ssgsea_c %>%
               select(TMB, RNA_SAMPLE_ID)) %>%
   mutate(pancancer_response_score_scaled = scale(pancancer_response_score)) %>%
-  mutate(TMB_scaled = scale(TMB)) 
+  mutate(TMB_scaled = scale(TMB)) %>%
+    mutate(pancancer_response_sig_1.25_scaled = scale(pancancer_response_sig_1.25),
+           pancan_nonresponse_signature_1.25_scaled = scale(pancan_nonresponse_signature_1.25))
 
 neoadjuvant_ssgsea_prediction_df$TIL_score_scaled <- as.vector(
   neoadjuvant_ssgsea_prediction_df$TIL_score_scaled)
@@ -2694,6 +3557,9 @@ neoadjuvant_ssgsea_prediction_df$TMB_scaled <- as.vector(
   neoadjuvant_ssgsea_prediction_df$TMB_scaled)
 neoadjuvant_ssgsea_prediction_df$pancancer_response_score_scaled <- as.vector(
   neoadjuvant_ssgsea_prediction_df$pancancer_response_score_scaled)
+neoadjuvant_ssgsea_prediction_df$pancancer_response_sig_1.25_scaled <- as.vector(neoadjuvant_ssgsea_prediction_df$pancancer_response_sig_1.25_scaled)
+neoadjuvant_ssgsea_prediction_df$pancan_nonresponse_signature_1.25_scaled <- as.vector(neoadjuvant_ssgsea_prediction_df$pancan_nonresponse_signature_1.25_scaled)
+
 ```
 
 
@@ -2780,7 +3646,10 @@ if (get_multivariate_auc_models) {
     "Response_n ~ TMB_scaled * TIL_score_scaled + pancancer_response_score_scaled",
     "Response_n ~ Proliferation_scaled * TIL_score_scaled",
     "Response_n ~ Proliferation_scaled * TIL_score_scaled + pancancer_response_score_scaled",
-    "Response_n ~ pancancer_response_score_scaled")
+    "Response_n ~ pancancer_response_score_scaled",
+    "Response_n ~ pancan_nonresponse_signature_1.25_scaled",
+    "Response_n ~ TIL_score_scaled + pancan_nonresponse_signature_1.25_scaled",
+    "Response_n ~ TIL_score_scaled + pancancer_response_score_scaled")
     
   for (current_formula in model_formulas) {
     
@@ -2831,7 +3700,10 @@ if (get_multivariate_auc_models) {
     "Response_n ~ TMB_scaled * TIL_score_scaled + pancancer_response_score_scaled + (1 | Trial)",
     "Response_n ~ Proliferation_scaled * TIL_score_scaled + (1 | Trial)",
     "Response_n ~ Proliferation_scaled * TIL_score_scaled + pancancer_response_score_scaled + (1 | Trial)",
-    "Response_n ~ pancancer_response_score_scaled + (1 | Trial)")
+    "Response_n ~ pancancer_response_score_scaled + (1 | Trial)",
+    "Response_n ~ pancan_nonresponse_signature_1.25_scaled + (1 | Trial)",
+    "Response_n ~ TIL_score_scaled + pancan_nonresponse_signature_1.25_scaled + (1 | Trial)",
+    "Response_n ~ TIL_score_scaled + pancancer_response_score_scaled + (1 | Trial)")
     
   for (current_formula_covariates in ranef_model_formulas) {
     
@@ -2856,7 +3728,7 @@ if (get_multivariate_auc_models) {
     
     plot <- data.frame(true_class, fitted_vals) %>%
       ggplot(aes(x = as.factor(true_class), y = fitted_vals)) + geom_boxplot() +
-      labs(title = sprintf("Covariate model %s", current_gene_signature)) +
+      labs(title = sprintf("Covariate model %s", current_formula_covariates)) +
       theme_Publication()
     
     print(plot)
